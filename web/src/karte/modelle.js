@@ -27,10 +27,10 @@ Puffer.prototype.stab=function(A,B,d,col){const r=norm(sub(B,A));let u=Math.abs(
 
 // ---- Querschnitt (halbe Seite, von unten Mitte über die Seitenwand zum Dach Mitte) ----
 // Punkte an allen Farbgrenzen (zKanten), damit Bänder scharf sind
-function profil(T,zKanten){const w=T.b/2,z0=T.boden,zt=T.hoehe,rU=.22,rD=Math.min(T.dachR||.6,w*.5),kr=.12,ze=zt-rD-kr,P=[];
+function profil(T,zKanten,schritt=.5){const w=T.b/2,z0=T.boden,zt=T.hoehe,rU=.22,rD=Math.min(T.dachR||.6,w*.5),kr=.12,ze=zt-rD-kr,P=[];
   P.push([0,z0],[w-rU,z0]);
   for(const g of [-60,-30])P.push([w-rU+rU*Math.cos(g*Math.PI/180),z0+rU+rU*Math.sin(g*Math.PI/180)]);
-  const za=z0+rU,mitte=[za,ze,...zKanten.filter(z=>z>za+.02&&z<ze-.02)];for(let z=za+.5;z<ze;z+=.5)if(!mitte.some(q=>Math.abs(q-z)<.12))mitte.push(z);
+  const za=z0+rU,mitte=[za,ze,...zKanten.filter(z=>z>za+.02&&z<ze-.02)];for(let z=za+schritt;z<ze;z+=schritt)if(!mitte.some(q=>Math.abs(q-z)<schritt*.24))mitte.push(z);
   mitte.sort((a,b)=>a-b);for(const z of mitte)P.push([w,z]);
   for(const g of [18,36,54,72])P.push([w-rD+rD*Math.cos(g*Math.PI/180),ze+rD*Math.sin(g*Math.PI/180)]);
   const ys=w-rD,zs=ze+rD;for(let i=1;i<=3;i++){const t=i/3;P.push([ys*(1-t),zs+kr*Math.sin(t*Math.PI/2)])}
@@ -38,19 +38,21 @@ function profil(T,zKanten){const w=T.b/2,z0=T.boden,zt=T.hoehe,rU=.22,rD=Math.mi
 
 // ---- Wagenkasten ----
 // W: {L (Kastenlänge), kabV, kabH (Führerstand vorne/hinten), T (Baureihe), rolle}
-function kasten(B,W){const T=W.T,L=W.L,lv=T.lack;
-  const zK=[...(lv.baender||[]).flatMap(b=>[b.z0,b.z1]),...(lv.fenster||[]).flatMap(f=>[f.z0,f.z1]),lv.dachZ||0,T.front&&T.front.scheibe?T.front.scheibe[0]:0,T.front&&T.front.scheibe?T.front.scheibe[1]:0].filter(Boolean);
-  const Pr=profil(T,zK),nP=Pr.length,fr=T.front||{art:"flach",len:.5};
+function kasten(B,W){const T=W.T,L=W.L,lv=T.lack,fein=W.fein;
+  const zK=[...(lv.baender||[]).flatMap(b=>[b.z0,b.z1]),...(lv.fenster||[]).flatMap(f=>fein?[f.z0-RAHMEN,f.z0,f.z1,f.z1+RAHMEN]:[f.z0,f.z1]),
+    ...(fein&&W.k==="1"&&lv.erste&&lv.fenster&&lv.fenster.length?[lv.fenster[lv.fenster.length-1].z1+.12,lv.fenster[lv.fenster.length-1].z1+.27]:[]),lv.dachZ||0,T.front&&T.front.scheibe?T.front.scheibe[0]:0,T.front&&T.front.scheibe?T.front.scheibe[1]:0].filter(Boolean);
+  const Pr=profil(T,zK,fein?.18:.5),nP=Pr.length,fr=T.front||{art:"flach",len:.5};
   // Schnitte längs: gleichmässig + Kanten von Türen/Fenstern
   const Ln=fr.len,xs=new Set();const x0=-L/2,x1=L/2;
-  const kanten=[];(W.tueren||[]).forEach(t=>kanten.push(t-T.tuerB/2,t+T.tuerB/2));
+  const kanten=[];(W.tueren||[]).forEach(t=>{kanten.push(t-T.tuerB/2,t+T.tuerB/2);if(fein)kanten.push(t-T.tuerB/2-FUGE,t+T.tuerB/2+FUGE,t-FUGE/2,t+FUGE/2)});
   const aV=W.kabV?x1-Ln:x1,aH=W.kabH?x0+Ln:x0;
   for(let x=aH;x<=aV+1e-6;x+=Math.max(.6,(aV-aH)/Math.ceil((aV-aH)/1.2)))xs.add(+x.toFixed(3));xs.add(+aV.toFixed(3));
   kanten.forEach(x=>{if(x>aH+.05&&x<aV-.05)xs.add(+x.toFixed(3))});
-  if(T.fensterTeilung)for(let x=aH+T.fensterTeilung/2;x<aV;x+=T.fensterTeilung){xs.add(+(x-.12).toFixed(3));xs.add(+(x+.12).toFixed(3))}
+  const teil=T.fensterTeilung||(fein&&W.rolle!=="lok"?T.saeulen||2.4:0);
+  if(teil)for(let x=aH+teil/2;x<aV;x+=teil){xs.add(+(x-.12).toFixed(3));xs.add(+(x+.12).toFixed(3))}
   let mid=[...xs].sort((a,b)=>a-b).map(x=>({x,t:1,e:0}));
   // Nase: t=0 Spitze … t=1 voller Querschnitt
-  const nN=fr.art==="flach"?4:18,nase=e=>{const r=[];for(let i=0;i<=nN;i++){const t=i/nN;r.push({t:Math.pow(t,fr.art==="flach"?1:1.25),e})}return r};
+  const nN=fr.art==="flach"?4:fein?34:18,nase=e=>{const r=[];for(let i=0;i<=nN;i++){const t=i/nN;r.push({t:Math.pow(t,fr.art==="flach"?1:1.25),e})}return r};
   let sl=[];if(W.kabH)sl.push(...nase(-1).slice(0,-1));else sl.push({x:x0,t:1,e:0,ende:-1});
   sl.push(...mid.filter(s=>s.x>(W.kabH?aH-1e-6:x0+.01)&&s.x<(W.kabV?aV+1e-6:x1-.01)));
   if(W.kabV)sl.push(...nase(1).reverse().slice(1));else sl.push({x:x1,t:1,e:0,ende:1});
@@ -71,33 +73,86 @@ function kasten(B,W){const T=W.T,L=W.L,lv=T.lack;
   const farbe=(i,j,seite)=>{const a=G[i][seite][j],b=G[i+1][seite][j+1],xm=(a[0]+b[0])/2,zm=(a[2]+b[2])/2;
     const s0=G[i].s,s1=G[i+1].s,inNase=(s0.e&&s0.t<1)||(s1.e&&s1.t<1),tm=inNase?((s0.e?s0.t:1)+(s1.e?s1.t:1))/2:1;
     const py=(Pr[j][0]+Pr[j+1][0])/2,dach=py<T.b/2-.15&&Pr[j][1]>T.hoehe-.6;
-    return F(lack(T,W,{x:xm,z:zm,nase:inNase?tm:1,e:s0.e||s1.e,dach,unten:Pr[j][1]<=T.boden+.01&&Pr[j+1][1]<=T.boden+.01}))};
+    return F(lack(T,W,{x:xm,z:zm,pz:(Pr[j][1]+Pr[j+1][1])/2,nase:inNase?tm:1,e:s0.e||s1.e,dach,unten:Pr[j][1]<=T.boden+.01&&Pr[j+1][1]<=T.boden+.01}))};
   for(let i=0;i<G.length-1;i++)for(let j=0;j<nP-1;j++){
     const R=G[i].r,R2=G[i+1].r,Lq=G[i].l,L2=G[i+1].l;
     B.viereck(R[j],R2[j],R2[j+1],R[j+1],N.r[i][j],N.r[i+1][j],N.r[i+1][j+1],N.r[i][j+1],farbe(i,j,"r"));
     B.viereck(Lq[j],Lq[j+1],L2[j+1],L2[j],N.l[i][j],N.l[i][j+1],N.l[i+1][j+1],N.l[i+1][j],farbe(i,j,"l"))}
   // Stirnflächen: Spitze der Nase bzw. flaches Wagenende
   for(const [k,e] of [[0,-1],[G.length-1,1]]){const g=G[k];const c=[e*Math.abs(g.r[0][0]),0,(T.boden+T.hoehe)/2];const n=[e,0,0];
+    if(fein&&g.s.e){// fein: Querstreifen zwischen linkem und rechtem Rand je Profilhöhe, bemalt wie die Nase (Scheibe läuft über die Spitze)
+      for(let j=0;j<nP-1;j++){const zm=(g.r[j][2]+g.r[j+1][2])/2,col=F(lack(T,W,{x:g.r[j][0],z:zm,pz:(Pr[j][1]+Pr[j+1][1])/2,nase:0,e}));
+        const nn=norm(kreuz(sub(g.r[j+1],g.r[j]),sub(g.l[j],g.r[j]))),nq=nn[0]*e<0?nn.map(v=>-v):nn;
+        if(e>0)B.viereck(g.r[j],g.r[j+1],g.l[j+1],g.l[j],nq,nq,nq,nq,col);else B.viereck(g.r[j],g.l[j],g.l[j+1],g.r[j+1],nq,nq,nq,nq,col)}
+      continue}
     const col=F(g.s.e?(lv.front||lv.grund):(lv.ende||"#3a3d40"));
     for(let j=0;j<nP-1;j++){if(e>0){B.dreieck(c,g.r[j],g.r[j+1],n,n,n,col);B.dreieck(c,g.l[j+1],g.l[j],n,n,n,col)}else{B.dreieck(c,g.r[j+1],g.r[j],n,n,n,col);B.dreieck(c,g.l[j],g.l[j+1],n,n,n,col)}}}
   // Übergang (Faltenbalg) an Enden ohne Führerstand
   for(const e of [-1,1]){if((e>0&&W.kabV)||(e<0&&W.kabH))continue;const xa=e*L/2,xb=e*(L/2+(W.spalt||.3)/2+.02);
-    B.kiste(Math.min(xa,xb),Math.max(xa,xb),-T.b*.36,T.b*.36,T.boden+.15,T.hoehe-.35,"#26292c")}
+    if(!fein){B.kiste(Math.min(xa,xb),Math.max(xa,xb),-T.b*.36,T.b*.36,T.boden+.15,T.hoehe-.35,"#26292c");continue}
+    // fein: gerippter Balg mit Rahmen, bei Wagen mit Puffern zusätzlich Puffer und Kupplung
+    const n=Math.max(3,Math.round(Math.abs(xb-xa)/.07)),bb=T.b*.72,z0=T.boden+.12,z1=T.hoehe-.3;
+    B.kiste(Math.min(xa,xa+e*.06),Math.max(xa,xa+e*.06),-bb/2-.06,bb/2+.06,z0-.06,z1+.06,"#3a3e42");
+    for(let i=0;i<n;i++){const u0=xa+e*(.06+i*(Math.abs(xb-xa)-.06)/n),u1=xa+e*(.06+(i+1)*(Math.abs(xb-xa)-.06)/n),einz=i%2?.04:0;
+      B.kiste(Math.min(u0,u1),Math.max(u0,u1),-bb/2+einz,bb/2-einz,z0+einz,z1-einz,i%2?"#24272a":"#33373b")}
+    if(T.puffer)puffer(B,T,xa,e)}
+  if(!fein)return;
+  // ---- Front: Scheinwerfer, Zielanzeige, Scheibenwischer, Kupplung, Schürze ----
+  for(const e of [-1,1]){if(!((e>0&&W.kabV)||(e<0&&W.kabH)))continue;
+    const w=T.b/2,auf=(t,py,pz,d=.04)=>{const p=pos({t,e},[py,pz]);return [p[0]+e*d,p[1],p[2]]};
+    const zs=fr.scheibe?fr.scheibe[0]:T.hoehe*.55,zo=fr.scheibe?fr.scheibe[1]:T.hoehe*.75,tl=0,bs=fr.breiteSpitze||.8;
+    // Scheinwerfer: zwei Paare unter der Scheibe (leuchten nachts, Farbe in LICHT_FARBEN), dazu oben Mitte ein dritter
+    const zl=Math.max(T.boden+.25,zs-(fr.art==="stromlinie"?.55:.45));
+    for(const sy of [-1,1])for(const [dy,c] of [[.8,LAMPE],[.6,LAMPE]]){const p=auf(tl,sy*w*dy,zl);B.kiste(p[0]-.08,p[0]+.08,p[1]-.11,p[1]+.11,p[2]-.07,p[2]+.07,c)}
+    if(zo+.25<T.hoehe-.2){const p=auf(0,0,zo+.15,.03);B.kiste(p[0]-.06,p[0]+.06,-.13,.13,p[2]-.06,p[2]+.06,LAMPE)}
+    // Zielanzeige: dunkles Feld mit gelber Schrift-Andeutung oben in der Scheibe
+    {const p=auf(0,0,zo-.2,.03),bw=w*bs*.75;B.kiste(p[0]-.05,p[0]+.05,-bw,bw,p[2]-.13,p[2]+.13,"#0d0f10");
+      for(let i=0;i<5;i++){const y=-bw*.8+i*bw*.4;B.kiste(p[0]+e*.03-.03,p[0]+e*.03+.03,y-bw*.15,y+bw*.15,p[2]-.05,p[2]+.05,"#ffb31a")}}
+    // Scheibenwischer: zwei Arme schräg auf der Scheibe
+    for(const sy of [-1,1]){const a=auf(0,sy*w*.1,zs+.08,.05),b=auf(0,sy*w*.55,Math.min(zo-.4,zs+.7),.05);B.stab(a,b,.045,"#1a1c1e")}
+    // Schürze / Schneepflug unter der Nase und Kupplung
+    const tip=pos({t:0,e},[0,T.boden+.05]),xs0=tip[0];
+    const xin=xs0-e*Math.min(1.4,fr.len*.4),bw=w*Math.min(.85,bs+.1);
+    B.kiste(Math.min(xs0-e*.2,xin),Math.max(xs0-e*.2,xin),-bw,bw,.22,Math.max(.32,Math.min(T.boden,.85)),"#2d3134");
+    if(T.puffer)puffer(B,T,xs0,e);
+    else{B.kiste(Math.min(xs0,xs0+e*.35),Math.max(xs0,xs0+e*.35),-.2,.2,Math.max(.45,T.boden*.75),Math.max(.45,T.boden*.75)+.3,"#1e2124")}}
+  // ---- Seiten: Trittbretter (hoher Boden), Schürze zwischen den Drehgestellen ----
+  if(T.boden>.9)for(const t of W.tueren||[])for(const sy of [-1,1])B.kiste(t-T.tuerB/2,t+T.tuerB/2,sy>0?w0(T)-.02:-w0(T)-.18,sy>0?w0(T)+.18:-w0(T)+.02,T.boden-.3,T.boden-.2,"#3f4448");
+  if(!T.tram&&W.rolle!=="lok"){const ab=T.dgAbstand||Math.min(L/2-2.6,L*.35),x0s=W.jakobs?-L/2+3.8:-ab+1.6,x1s=W.jakobs?L/2-3.8:ab-1.6;
+    if(x1s-x0s>2){if(T.boden<.9){for(const sy of [-1,1])B.kiste(x0s,x1s,sy>0?w0(T)-.12:-w0(T)-.02,sy>0?w0(T)+.02:-w0(T)+.12,Math.min(.42,T.boden-.1),Math.max(.45,T.boden-.02),"#33373b")}
+      else{// hoher Boden: Unterflurkästen mit Lücken statt durchgehender Schürze
+        const m=(x0s+x1s)/2,l=Math.min(3.2,(x1s-x0s)/2-.4);for(const xm of [m-l/2-.3,m+l/2+.3])B.kiste(xm-l/2,xm+l/2,-w0(T)+.35,w0(T)-.35,.6,T.boden-.03,"#2c3033")}}}
 }
+const RAHMEN=.06,FUGE=.05,LAMPE="#fff2c8";
+const w0=T=>T.b/2;
+// Puffer und Schraubenkupplung an einem Wagenende (x = Ende, e = Richtung)
+function puffer(B,T,x,e){const z=1.06;for(const sy of [-1,1]){walze(B,"x",x+e*.2,sy*.875,z,.19,.4,"#2a2d30");walze(B,"x",x+e*.43,sy*.875,z,.21,.06,"#4d5256")}
+  B.kiste(Math.min(x,x+e*.35),Math.max(x,x+e*.35),-.09,.09,z-.12,z+.06,"#1e2124")}
+// Walze mit Achse längs x oder y (Räder, Puffer, Isolatoren liegend)
+function walze(B,ax,cx,cy,cz,r,l,col,n=12){for(let i=0;i<n;i++){const a=i/n*2*Math.PI,b=(i+1)/n*2*Math.PI;
+  const P=(w,t)=>ax==="x"?[cx+t,cy+r*Math.cos(w),cz+r*Math.sin(w)]:[cx+r*Math.cos(w),cy+t,cz+r*Math.sin(w)];
+  const N=w=>ax==="x"?[0,Math.cos(w),Math.sin(w)]:[Math.cos(w),0,Math.sin(w)];
+  B.viereck(P(a,-l/2),P(b,-l/2),P(b,l/2),P(a,l/2),N(a),N(b),N(b),N(a),F(col));
+  const d=ax==="x"?[1,0,0]:[0,1,0],c=ax==="x"?[cx+l/2,cy,cz]:[cx,cy+l/2,cz],c0=ax==="x"?[cx-l/2,cy,cz]:[cx,cy-l/2,cz];
+  B.dreieck(c,P(a,l/2),P(b,l/2),d,d,d,F(col));B.dreieck(c0,P(b,-l/2),P(a,-l/2),d.map(v=>-v),d.map(v=>-v),d.map(v=>-v),F(col))}}
 
 // ---- Bemalung: Farbe an einer Stelle ----
 // o: {x, z, nase (0 Spitze … 1 voller Querschnitt), e (Ende ±1/0), dach, unten}
 function lack(T,W,o){const lv=T.lack,z=o.z;
   if(o.unten)return lv.unten||"#2a2c2e";
   if((o.dach||z>=(lv.dachZ||T.hoehe-.25))&&o.nase>.8)return lv.dach||"#8b9094";
-  if(o.nase<1&&T.front){const fr=T.front;
-    if(fr.scheibe&&z>=fr.scheibe[0]&&z<=fr.scheibe[1]&&o.nase<(fr.scheibeT||.75))return lv.glas||"#1b2127";
-    if(lv.nase)for(const b of lv.nase)if(z>=b.z0&&z<b.z1&&o.nase<=(b.t||1))return b.c}
+  if(o.nase<1&&T.front){const fr=T.front,zp=W.fein&&o.pz!=null?o.pz:z;   // fein: Profilhöhe → Grenzen laufen auf den Gitterlinien, nicht als Zacken
+    if(fr.scheibe&&zp>=fr.scheibe[0]&&zp<=fr.scheibe[1]&&o.nase<(fr.scheibeT||.75))return lv.glas||"#1b2127";
+    if(lv.nase)for(const b of lv.nase)if(zp>=b.z0&&zp<b.z1&&o.nase<=(b.t||1))return b.c}
+  if(W.fein&&o.nase>=.98){for(const t of W.tueren||[]){const d=Math.abs(o.x-t);if((d>=T.tuerB/2&&d<T.tuerB/2+FUGE)||d<FUGE/2)if(z>=T.boden&&z<=(T.tuerH||T.boden+2.1)+.05)return "#3c4145"}
+    if(W.k==="1"&&lv.erste&&lv.fenster&&lv.fenster.length){const f=lv.fenster[lv.fenster.length-1];if(z>=f.z1+.12&&z<f.z1+.27)return "#ffd200"}}
   for(const t of W.tueren||[])if(Math.abs(o.x-t)<T.tuerB/2){if(lv.tuerFenster&&z>=lv.tuerFenster[0]&&z<=lv.tuerFenster[1])return lv.glas||"#1b2127";
     if(z>=T.boden+.05&&z<=(T.tuerH||T.boden+2.1))return lv.tuer||lv.grund}
-  if(W.rolle!=="lok"&&o.nase>=.98)for(const f of lv.fenster||[])if(z>=f.z0&&z<f.z1){
-    if(T.fensterTeilung){const p=((o.x%T.fensterTeilung)+T.fensterTeilung)%T.fensterTeilung;if(p<.12||p>T.fensterTeilung-.12)return lv.steg||lv.glas||"#1b2127"}
-    return lv.glas||"#1b2127"}
+  if(W.rolle!=="lok"&&o.nase>=.98)for(const f of lv.fenster||[]){
+    if(W.fein&&((z>=f.z0-RAHMEN&&z<f.z0)||(z>=f.z1&&z<f.z1+RAHMEN)))return lv.rahmen||"#4a5055";
+    if(z>=f.z0&&z<f.z1){const teil=T.fensterTeilung||(W.fein?T.saeulen||2.4:0);
+    if(teil){const p=((o.x%teil)+teil)%teil;if(p<.12||p>teil-.12)return lv.steg||(W.fein?"#2c3135":lv.glas)||"#1b2127"}
+    return lv.glas||"#1b2127"}}
   for(const b of lv.baender||[])if(z>=b.z0&&z<b.z1)return b.c;
   return lv.grund}
 
@@ -105,18 +160,40 @@ function lack(T,W,o){const lv=T.lack,z=o.z;
 function fahrwerk(B,W){const T=W.T,L=W.L,ab=T.dgAbstand||Math.min(L/2-2.6,L*.35);
   const dg=W.jakobs?[]:[ab,-ab];if(W.jakobs){if(W.jakobs.v)dg.push(L/2+(W.spalt||.3)/2);if(W.jakobs.h)dg.push(-L/2-(W.spalt||.3)/2);if(!W.jakobs.v)dg.push(L/2-2.4);if(!W.jakobs.h)dg.push(-L/2+2.4)}
   const s=T.spur||1.435,rr=T.rad||.46;
-  for(const x of dg){B.kiste(x-1.3,x+1.3,-s/2-.18,s/2+.18,.3,Math.min(T.boden,.95),"#303336");
-    for(const dx of [-.95,.95])for(const sy of [-1,1])B.kiste(x+dx-rr*.8,x+dx+rr*.8,sy*s/2-.08,sy*s/2+.08,.02,rr*1.6,"#1f2123")}}
-function stromabnehmer(B,T,x){const z=T.hoehe+.05,hz=z+1.1;
+  if(!W.fein){for(const x of dg){B.kiste(x-1.3,x+1.3,-s/2-.18,s/2+.18,.3,Math.min(T.boden,.95),"#303336");
+    for(const dx of [-.95,.95])for(const sy of [-1,1])B.kiste(x+dx-rr*.8,x+dx+rr*.8,sy*s/2-.08,sy*s/2+.08,.02,rr*1.6,"#1f2123")}return}
+  // fein: runde Räder mit heller Lauffläche, Achslager, Rahmen aussen, Federn, Querträger
+  const ach=T.tram?.85:.95,zr=Math.min(T.boden-.05,rr*2+.25);
+  for(const x of dg){for(const dx of [-ach,ach]){for(const sy of [-1,1]){walze(B,"y",x+dx,sy*s/2,rr,rr,.12,"#2a2c2e",14);walze(B,"y",x+dx,sy*(s/2+.065),rr,rr*.55,.02,"#7d8286",10);
+        B.kiste(x+dx-.17,x+dx+.17,sy>0?s/2+.1:-s/2-.36,sy>0?s/2+.36:-s/2-.1,rr-.14,rr+.16,"#3c4044");
+}
+      walze(B,"y",x+dx,0,rr,.08,s,"#25282a",8)}
+    for(const sy of [-1,1]){B.kiste(x-ach-.3,x+ach+.3,sy>0?s/2+.2:-s/2-.34,sy>0?s/2+.34:-s/2-.2,rr+.12,Math.min(zr,rr+.48),"#2f3336");
+      for(const dx of [-ach,ach])zylinder(B,x+dx*.55,sy*(s/2+.27),.08,Math.min(zr,rr+.48),Math.min(zr+.25,T.boden-.02),"#4a4f53",null,8)}
+    B.kiste(x-.25,x+.25,-s/2-.2,s/2+.2,rr+.1,Math.min(zr,rr+.42),"#2a2d30")}}
+function stromabnehmer(B,T,x,fein){const z=T.hoehe+.05,hz=z+1.1;
+  if(fein){// Isolatoren, Grundrahmen, Unter-/Oberarm, Wippe mit Hörnern, Dachleitung
+    for(const sx of [-.7,.7])for(const sy of [-.38,.38])zylinder(B,x+sx,sy,.07,z-.08,z+.18,"#d9d2c0","#d9d2c0",8);
+    B.kiste(x-.85,x+.85,-.42,.42,z+.18,z+.28,"#4a4f53");
+    for(const sy of [-.32,.32])B.stab([x-.65,sy,z+.28],[x+.3,sy*.75,z+.92],.06,"#3b3f43");
+    B.stab([x+.3,-.24,z+.92],[x+.3,.24,z+.92],.05,"#3b3f43");
+    for(const sy of [-.18,.18])B.stab([x+.3,sy,z+.92],[x-.25,sy*.3,hz],.045,"#3b3f43");
+    B.stab([x-.3,-.75,hz+.05],[x-.3,.75,hz+.05],.06,"#2a2d30");B.stab([x-.15,-.75,hz+.05],[x-.15,.75,hz+.05],.04,"#8a8f93");
+    for(const sy of [-1,1])B.stab([x-.22,sy*.75,hz+.05],[x-.22,sy*.98,hz-.12],.05,"#2a2d30");
+    B.stab([x-.25,-.07,hz],[x-.25,.07,hz+.05],.06,"#3b3f43");
+    B.stab([x+.85,0,z+.12],[x+3.2,0,z+.12],.05,"#c6c1b3");return}
   B.kiste(x-.9,x+.9,-.45,.45,z-.05,z+.25,"#55595d");
   B.stab([x-.7,-.35,z+.25],[x+.35,-.25,z+.95],.07,"#3b3f43");B.stab([x-.7,.35,z+.25],[x+.35,.25,z+.95],.07,"#3b3f43");
   B.stab([x+.35,0,z+.95],[x-.25,0,hz],.06,"#3b3f43");B.kiste(x-.35,x-.15,-.95,.95,hz,hz+.08,"#2a2d30")}
-function dachKiste(B,T,x0,x1,b,h,col){B.kiste(x0,x1,-b/2,b/2,T.hoehe-.08,T.hoehe+h,col||"#9aa0a4")}
+function dachKiste(B,T,x0,x1,b,h,col,fein){if(!fein){B.kiste(x0,x1,-b/2,b/2,T.hoehe-.08,T.hoehe+h,col||"#9aa0a4");return}
+  // Klimagerät: Sockel, abgeschrägter Deckel, Lüftergitter
+  const z=T.hoehe-.08;B.kiste(x0,x1,-b/2,b/2,z,z+h*.7,col||"#9aa0a4");B.kiste(x0+.12,x1-.12,-b/2+.12,b/2-.12,z+h*.7,z+h,"#b0b5b8");
+  for(const dx of [.3,.7]){const xm=x0+(x1-x0)*dx;zylinder(B,xm,0,Math.min(.32,b*.2),z+h,z+h+.02,"#4d5256","#2e3235",12)}}
 
 // ---- Baureihen ----
 // Masse nach Fahrzeugdaten (Breite b, Höhe über Schiene, Wagenboden), Bemalung vereinfacht
-const SBB_FV={grund:"#eef0f1",dach:"#7d8387",unten:"#2b2e31",glas:"#16191c",tuer:"#e8eaeb",ende:"#33373a"};
-const SBB_RV={grund:"#f2f3f4",dach:"#80878c",unten:"#2b2e31",glas:"#16191c",tuer:"#c8102e",ende:"#33373a"};
+const SBB_FV={erste:true,grund:"#eef0f1",dach:"#7d8387",unten:"#2b2e31",glas:"#16191c",tuer:"#e8eaeb",ende:"#33373a"};
+const SBB_RV={erste:true,grund:"#f2f3f4",dach:"#80878c",unten:"#2b2e31",glas:"#16191c",tuer:"#c8102e",ende:"#33373a"};
 const ROT="#d5001c";
 const T={};
 const def=(id,o)=>{T[id]=Object.assign({id,b:2.9,boden:1.05,hoehe:4.0,tuerB:1.3,spur:1.435},o);return T[id]};
@@ -125,11 +202,11 @@ def("giruno",{jak:true,name:"Giruno (RABe 501)",b:2.9,boden:.75,hoehe:4.15,front
   tuerB:1.0,lack:{...SBB_FV,fenster:[{z0:1.55,z1:2.75}],baender:[{z0:.75,z1:1.0,c:"#3a3e42"}],nase:[{z0:0,z1:1.3,c:ROT,t:.45}],tuerFenster:[1.9,2.75]},strom:true,typischL:[27.5,18.3,18.3,18.3,18.3,18.3,18.3,18.3,18.3,18.3,27.5]});
 def("fvdosto",{name:"FV-Dosto (RABe 502)",b:2.8,boden:.6,hoehe:4.6,front:{art:"stromlinie",len:4.2,breiteSpitze:0.45,hoeheSpitze:0.6,schraeg:1.6,unten:.3,scheibe:[2.55,3.6],scheibeT:.8},
   tuerB:1.35,lack:{...SBB_FV,fenster:[{z0:1.05,z1:1.95},{z0:2.85,z1:3.75}],baender:[{z0:.6,z1:.85,c:"#3a3e42"}],nase:[{z0:0,z1:1.6,c:ROT,t:.5}],tuerFenster:[1.15,2.0]},strom:true,typischL:[26.8,25,25,25,25,25,25,26.8]});
-def("ic2000",{name:"IC2000-Doppelstockwagen",b:2.8,boden:.55,hoehe:4.65,front:{art:"stumpf",len:2.6,breiteSpitze:.8,hoeheSpitze:.85,schraeg:1.2,unten:.2,scheibe:[2.9,3.7],scheibeT:.85},
+def("ic2000",{puffer:true,name:"IC2000-Doppelstockwagen",b:2.8,boden:.55,hoehe:4.65,front:{art:"stumpf",len:2.6,breiteSpitze:.8,hoeheSpitze:.85,schraeg:1.2,unten:.2,scheibe:[2.9,3.7],scheibeT:.85},
   tuerB:1.3,lack:{...SBB_FV,fenster:[{z0:1.05,z1:1.9},{z0:2.85,z1:3.7}],baender:[{z0:.55,z1:.8,c:"#3a3e42"}],nase:[{z0:0,z1:2.6,c:ROT,t:.6}],tuerFenster:[1.15,2.0]},typischL:[26.8]});
-def("ew4",{name:"Einheitswagen IV",b:2.83,boden:1.15,hoehe:4.03,front:{art:"stumpf",len:2,breiteSpitze:.82,hoeheSpitze:.85,schraeg:.9,scheibe:[2.5,3.2]},
+def("ew4",{puffer:true,name:"Einheitswagen IV",b:2.83,boden:1.15,hoehe:4.03,front:{art:"stumpf",len:2,breiteSpitze:.82,hoeheSpitze:.85,schraeg:.9,scheibe:[2.5,3.2]},
   tuerB:1.1,fensterTeilung:2.3,lack:{...SBB_FV,fenster:[{z0:2.05,z1:3.0}],baender:[{z0:1.15,z1:1.4,c:"#3a3e42"}],nase:[{z0:0,z1:2.5,c:ROT,t:.6}],tuerFenster:[2.1,3.0]},typischL:[26.4]});
-def("re460",{name:"Re 460",b:3.0,boden:1.2,hoehe:4.2,front:{art:"stromlinie",len:2.6,breiteSpitze:0.55,hoeheSpitze:0.7,schraeg:1.5,unten:.4,scheibe:[2.75,3.55],scheibeT:.85},
+def("re460",{puffer:true,name:"Re 460",b:3.0,boden:1.2,hoehe:4.2,front:{art:"stromlinie",len:2.6,breiteSpitze:0.55,hoeheSpitze:0.7,schraeg:1.5,unten:.4,scheibe:[2.75,3.55],scheibeT:.85},
   lack:{grund:ROT,dach:"#5d6266",unten:"#2b2e31",glas:"#16191c",front:ROT,baender:[{z0:1.2,z1:1.45,c:"#2b2e31"}],fenster:[]},rolle:"lok",strom:2,typischL:[18.5]});
 def("icn",{name:"ICN (RABDe 500)",b:2.83,boden:1.15,hoehe:4.0,front:{art:"stromlinie",len:4.5,breiteSpitze:0.35,hoeheSpitze:0.5,schraeg:1.6,unten:.5,scheibe:[2.3,3.3],scheibeT:.8},
   tuerB:1.1,lack:{...SBB_FV,fenster:[{z0:2.05,z1:3.0}],baender:[{z0:1.15,z1:1.4,c:"#3a3e42"}],nase:[{z0:0,z1:1.8,c:ROT,t:.5}],tuerFenster:[2.1,3.0]},strom:true,typischL:[27.1,24.7,24.7,24.7,24.7,24.7,27.1]});
@@ -158,9 +235,9 @@ def("thurbo",{jak:true,name:"Thurbo GTW",b:2.95,boden:.6,hoehe:3.95,front:{art:"
 const RHB={grund:"#c4161c",dach:"#6b7074",unten:"#2b2e31",glas:"#16191c",tuer:"#c4161c",ende:"#33373a"};
 def("allegra",{jak:true,name:"Allegra (RhB ABe 8/12)",b:2.65,boden:.6,hoehe:3.7,spur:1.0,rad:.37,front:{art:"stumpf",len:2.0,breiteSpitze:.72,hoeheSpitze:.8,schraeg:.9,unten:.2,scheibe:[1.8,2.8],scheibeT:.85},
   tuerB:1.2,lack:{...RHB,fenster:[{z0:1.3,z1:2.4}],baender:[{z0:.6,z1:.85,c:"#2b2e31"}],tuerFenster:[1.3,2.4]},strom:true,typischL:[17.5,14,17.5]});
-def("rhb_wagen",{name:"RhB-Wagen",b:2.65,boden:1.0,hoehe:3.6,spur:1.0,rad:.37,front:{art:"stumpf",len:1.5,breiteSpitze:.8,hoeheSpitze:.86,schraeg:.6,scheibe:[2.0,2.8]},
+def("rhb_wagen",{puffer:true,name:"RhB-Wagen",b:2.65,boden:1.0,hoehe:3.6,spur:1.0,rad:.37,front:{art:"stumpf",len:1.5,breiteSpitze:.8,hoeheSpitze:.86,schraeg:.6,scheibe:[2.0,2.8]},
   tuerB:1.0,fensterTeilung:1.8,lack:{...RHB,fenster:[{z0:1.85,z1:2.75}],baender:[{z0:1.0,z1:1.2,c:"#2b2e31"}],tuerFenster:[1.9,2.75]},typischL:[18.5]});
-def("rhb_lok",{name:"RhB Ge 4/4",b:2.65,boden:1.05,hoehe:3.7,spur:1.0,rad:.45,front:{art:"stumpf",len:1.8,breiteSpitze:.72,hoeheSpitze:.82,schraeg:1.0,unten:.3,scheibe:[2.3,3.0],scheibeT:.85},
+def("rhb_lok",{puffer:true,name:"RhB Ge 4/4",b:2.65,boden:1.05,hoehe:3.7,spur:1.0,rad:.45,front:{art:"stumpf",len:1.8,breiteSpitze:.72,hoeheSpitze:.82,schraeg:1.0,unten:.3,scheibe:[2.3,3.0],scheibeT:.85},
   lack:{...RHB,front:"#c4161c",baender:[{z0:1.05,z1:1.25,c:"#2b2e31"}],fenster:[]},rolle:"lok",strom:2,typischL:[16]});
 def("zb",{jak:true,name:"zb ADLER/FINK",b:2.65,boden:.6,hoehe:3.75,spur:1.0,rad:.37,front:{art:"stromlinie",len:2.6,breiteSpitze:0.5,hoeheSpitze:0.62,schraeg:1.2,unten:.3,scheibe:[1.8,2.85],scheibeT:.8},
   tuerB:1.2,lack:{grund:"#eceeee",dach:"#80878c",unten:"#2b2e31",glas:"#16191c",tuer:"#ad1a2b",ende:"#33373a",fenster:[{z0:1.3,z1:2.4}],baender:[{z0:.6,z1:.85,c:"#ad1a2b"}],nase:[{z0:0,z1:3.8,c:"#ad1a2b",t:.3}],tuerFenster:[1.3,2.4]},strom:true,typischL:[17.6,14.2,14.2,14.2,17.6]});
@@ -171,7 +248,7 @@ def("tgv",{jak:true,name:"TGV Lyria",b:2.9,boden:1.1,hoehe:4.1,front:{art:"strom
   tuerB:.9,lack:{grund:"#efefef",dach:"#8a8f93",unten:"#2b2e31",glas:"#16191c",tuer:"#efefef",ende:"#33373a",fenster:[{z0:2.0,z1:2.9}],baender:[{z0:1.1,z1:1.5,c:"#b0003a"}],nase:[{z0:0,z1:4.2,c:"#b0003a",t:.2}],tuerFenster:[2.0,2.9]},strom:true,typischL:[22.2,21.8,18.7,18.7,18.7,18.7,18.7,18.7,21.8,22.2]});
 def("ice",{name:"ICE",b:3.0,boden:1.1,hoehe:3.9,front:{art:"stromlinie",len:6,breiteSpitze:.4,hoeheSpitze:.5,schraeg:2.4,unten:1.0,scheibe:[2.2,3.2],scheibeT:.8},
   tuerB:.9,lack:{grund:"#f3f3f3",dach:"#9aa0a4",unten:"#2b2e31",glas:"#16191c",tuer:"#f3f3f3",ende:"#33373a",fenster:[{z0:1.85,z1:2.8}],baender:[{z0:1.1,z1:1.35,c:"#ec0016"}],tuerFenster:[1.9,2.8]},strom:true,typischL:[25.8,24.8,24.8,24.8,24.8,24.8,24.8,25.8]});
-def("railjet",{name:"Railjet",b:2.9,boden:1.15,hoehe:4.05,front:{art:"stumpf",len:2.4,breiteSpitze:.8,hoeheSpitze:.85,schraeg:1.1,unten:.2,scheibe:[2.4,3.3],scheibeT:.85},
+def("railjet",{puffer:true,name:"Railjet",b:2.9,boden:1.15,hoehe:4.05,front:{art:"stumpf",len:2.4,breiteSpitze:.8,hoeheSpitze:.85,schraeg:1.1,unten:.2,scheibe:[2.4,3.3],scheibeT:.85},
   tuerB:1.0,lack:{grund:"#8a1538",dach:"#7d8387",unten:"#2b2e31",glas:"#16191c",tuer:"#3c3f42",ende:"#33373a",fenster:[{z0:2.0,z1:2.95}],baender:[],tuerFenster:[2.0,2.95]},typischL:[26.5]});
 // Trams und Metro (Niederflur, Gelenkwagen aus kurzen Modulen; Meterspur)
 const TRAM=(id,name,lack,L,o={})=>def(id,Object.assign({name,b:2.4,boden:.35,hoehe:3.45,dachR:.3,spur:1.0,rad:.3,jak:true,tram:true,spalt:.15,strom:true,tuerB:1.3,fensterTeilung:1.5,
@@ -314,9 +391,9 @@ function busTyp(cat,linie,ag,zahl){const a=BUS_AG[ag]||["#f1f2f3","#4b5a63","#d9
     farbe:a[0],band:a[1],dach:a[2],troll,typischL:art==="gelenk"?[11.9,7.0]:art==="klein"?[8.0]:[12.1]});return id}
 
 // Rückfall: unbekannter Wagen
-def("wagen",{name:"Personenwagen",b:2.85,boden:1.15,hoehe:4.0,front:{art:"stumpf",len:2,breiteSpitze:.82,hoeheSpitze:.86,schraeg:.9,scheibe:[2.4,3.2]},
+def("wagen",{puffer:true,name:"Personenwagen",b:2.85,boden:1.15,hoehe:4.0,front:{art:"stumpf",len:2,breiteSpitze:.82,hoeheSpitze:.86,schraeg:.9,scheibe:[2.4,3.2]},
   tuerB:1.1,fensterTeilung:2.2,lack:{...SBB_FV,fenster:[{z0:2.05,z1:2.95}],baender:[{z0:1.15,z1:1.4,c:"#3a3e42"}],tuerFenster:[2.1,2.95]},typischL:[26.4]});
-def("lok",{name:"Lokomotive",b:3.0,boden:1.2,hoehe:4.2,front:{art:"stumpf",len:2.0,breiteSpitze:.75,hoeheSpitze:.82,schraeg:1.1,unten:.3,scheibe:[2.75,3.5],scheibeT:.85},
+def("lok",{puffer:true,name:"Lokomotive",b:3.0,boden:1.2,hoehe:4.2,front:{art:"stumpf",len:2.0,breiteSpitze:.75,hoeheSpitze:.82,schraeg:1.1,unten:.3,scheibe:[2.75,3.5],scheibeT:.85},
   lack:{grund:ROT,dach:"#5d6266",unten:"#2b2e31",glas:"#16191c",front:ROT,baender:[{z0:1.2,z1:1.45,c:"#2b2e31"}],fenster:[]},rolle:"lok",strom:2,typischL:[18.5]});
 
 // Fahrzeugtyp aus der Formation (typeCodeName, z. B. «RABe511_1», «Re460», «Bt») → Baureihe
@@ -364,19 +441,22 @@ function wagenTeile(wagen){const n=wagen.length;
     if(!t.strom&&!istLok){const steuer=/t(_|$)|Bt|ABt/i.test(v.typ||"");if(steuer){kabV=!vorher;kabH=!nachher&&!kabV}}
     const sp=t.spalt||.3,L=Math.max(3,v.L-sp*1.7),art=!!t.jak;   // Kasten etwas kürzer als über Puffer
     const tuerAbst=L>20?L/2-3.2:L/2-2.2,tueren=t.tram?(L>=4?[kabV?-.8:kabH?.8:0]:[]):istLok?[]:L<8?[]:t.id==="ew4"||t.id==="wagen"||t.id==="rhb_wagen"?[L/2-.9,-L/2+.9]:[tuerAbst,-tuerAbst];
-    return {T:t,L,kabV,kabH,tueren,rolle:istLok?"lok":"wagen",jakobs:art?{v:gleichV,h:gleichH}:null,spalt:sp,strom:t.strom===2||(t.strom&&i===mitteDerEinheit(wagen,i))?1:0}})}
+    return {T:t,L,k:v.k,kabV,kabH,tueren,rolle:istLok?"lok":"wagen",jakobs:art?{v:gleichV,h:gleichH}:null,spalt:sp,strom:t.strom===2||(t.strom&&i===mitteDerEinheit(wagen,i))?1:0}})}
 function mitteDerEinheit(w,i){let a=i,b=i;while(a>0&&w[a-1].g===w[i].g&&w[a-1].f===w[i].f)a--;while(b<w.length-1&&w[b+1].g===w[i].g&&w[b+1].f===w[i].f)b++;return Math.floor((a+b)/2)}
 
 // Geometrie eines Wagens (zwischengespeichert nach Baureihe, Länge und Führerständen)
 const CACHE={};
-const schluessel=W=>W._k||(W._k=[W.T.id,W.L.toFixed(1),+W.kabV,+W.kabH,W.jakobs?(+W.jakobs.v)+""+(+W.jakobs.h):"-",W.strom].join("|"));
-function bauWagen(W){const k=schluessel(W);if(CACHE[k])return CACHE[k];
+const schluessel=(W,fein)=>{const k=W._k||(W._k=[W.T.id,W.L.toFixed(1),+W.kabV,+W.kabH,W.jakobs?(+W.jakobs.v)+""+(+W.jakobs.h):"-",W.strom,W.k==="1"?1:2].join("|"));return fein?k+"|f":k};
+// fein: Detailmodell für die Nähe (Front, Fenster- und Türfugen, Räder, Stromabnehmer, Bälge) – zuege3d.js wählt es ab Zoom 16
+function bauWagen(W,fein){fein=!!fein&&!(W.T.schiff||W.T.bergbahn||W.T.bus);const k=schluessel(W,fein);if(CACHE[k])return CACHE[k];W={...W,fein};
   const sonder=W.T.schiff||W.T.bergbahn||W.T.bus,B=W.T.schiff?bauSchiff(W):W.T.bergbahn?bauBergbahn(W):W.T.bus?bauBus(W):new Puffer();if(!sonder){kasten(B,W);fahrwerk(B,W);}
-  if(W.strom&&!sonder)stromabnehmer(B,W.T,W.T.tram?0:W.rolle==="lok"?W.L/2-4:W.L/4);
-  if(!sonder&&W.rolle!=="lok"&&W.T.strom&&W.L>8)dachKiste(B,W.T,-W.L/2+3,-W.L/2+6,1.6,.35);
+  if(W.strom&&!sonder)stromabnehmer(B,W.T,W.T.tram?0:W.rolle==="lok"?W.L/2-4:W.L/4,fein);
+  if(!sonder&&W.rolle!=="lok"&&W.T.strom&&W.L>8)dachKiste(B,W.T,-W.L/2+3,-W.L/2+6,1.6,.35,null,fein);
+  if(fein&&!sonder&&W.rolle!=="lok"&&!W.T.strom&&W.L>12)dachKiste(B,W.T,W.L/2-5.5,W.L/2-2.5,1.5,.3,null,true);   // Wagen ohne Antrieb: Klimagerät
+  if(fein&&!sonder&&W.rolle==="lok")for(const dx of [-2.2,2.2])dachKiste(B,W.T,dx-1,dx+1,1.7,.3,"#6b7074",true);
   const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(B.p,3));g.setAttribute("normal",new THREE.Float32BufferAttribute(B.n,3));g.setAttribute("color",new THREE.Float32BufferAttribute(B.c,3));
   // Fensterglas markieren (leuchtet nachts, lichter.js): Ecken mit einer der Glasfarben
-  const GL=GLAS_LIN||(GLAS_LIN=["#16191c","#1b2127","#1d2328"].map(h=>new THREE.Color(h))),li=new Float32Array(B.c.length/3);
+  const GL=GLAS_LIN||(GLAS_LIN=["#16191c","#1b2127","#1d2328",LAMPE].map(h=>new THREE.Color(h))),li=new Float32Array(B.c.length/3);
   for(let i=0;i<li.length;i++){const r=B.c[i*3],gg=B.c[i*3+1],bb=B.c[i*3+2];for(const c of GL)if(Math.abs(c.r-r)<.002&&Math.abs(c.g-gg)<.002&&Math.abs(c.b-bb)<.002){li[i]=1;break}}
   g.setAttribute("licht",new THREE.BufferAttribute(li,1));
   g.computeBoundingSphere();return CACHE[k]=g}

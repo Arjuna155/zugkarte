@@ -149,7 +149,9 @@ export function z3Laden() {
   ladeThree().then(() => { try { K.map.addLayer(z3Ebene(), VOR_3D()); Z3.bereit = true; } catch (e) { console.error(e); } });
 }
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
-export function z3Beginn() { Z3.liste = []; Z3.ursprung = mc(K.map.getCenter()); Z3.ms = Z3.ursprung.meterInMercatorCoordinateUnits(); Z3.hBudget = Z3.hMax || 2; Z3.hBis = performance.now() + (Z3.hMs || 8);   // hMax/hMs: in Tests (langsames Zeichnen) höher
+// Detailmodell (Front, Fugen, Räder, Stromabnehmer, Bälge) ab Zoom 16 mit 0,3 Spielraum, damit es beim Zoomen um die Grenze nicht hin- und herspringt
+const Z_FEIN = 16;
+export function z3Beginn() { const zz = K.map.getZoom(); Z3.fein = Z3.fein ? zz >= Z_FEIN - .3 : zz >= Z_FEIN; Z3.liste = []; Z3.ursprung = mc(K.map.getCenter()); Z3.ms = Z3.ursprung.meterInMercatorCoordinateUnits(); Z3.hBudget = Z3.hMax || 2; Z3.hBis = performance.now() + (Z3.hMs || 8);   // hMax/hMs: in Tests (langsames Zeichnen) höher
   const c = K.map.getCanvas(), mpp = 40075016 * Math.cos(K.map.getCenter().lat * Math.PI / 180) / (512 * 2 ** K.map.getZoom()); Z3.prioR = .6 * Math.hypot(c.clientWidth, c.clientHeight) * mpp; }
 export function z3Ende() { }
 // Wagen eines Zuges: Lage, Richtung und Neigung jedes Wagens
@@ -269,7 +271,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
     if (!schiff && (!bb || fun) && DECK.n) { const ri = [mv.x - mh.x, mv.y - mh.y], dv = mv.tun === 1 ? null : deckHoehe(mv.x, mv.y, !bus, 1.5, ri), dh = mh.tun === 1 ? null : deckHoehe(mh.x, mh.y, !bus, 1.5, ri), auf = bus || tram ? .05 : .27;
       if (dv != null) zv = dv + auf; if (dh != null) zh_ = dh + auf; }
     const dx = (mv.x - mh.x) / ms, dy = (mv.y - mh.y) / ms, len = Math.hypot(dx, dy) || 1;
-    aus.push({ g: ZM.schluessel(t.W), geo: ZM.bauWagen(t.W), x: (mm.x - os.x) / ms, y: (mm.y - os.y) / ms, z: schiff ? Math.min(zv, zh_) : (zv + zh_) / 2, dreh: Math.atan2(dy, dx), neig: schiff ? 0 : Math.atan2(zv - zh_, len), scher: bb, sel: isSel, ll: llm, tr, o });
+    aus.push({ g: ZM.schluessel(t.W, Z3.fein), geo: ZM.bauWagen(t.W, Z3.fein), x: (mm.x - os.x) / ms, y: (mm.y - os.y) / ms, z: schiff ? Math.min(zv, zh_) : (zv + zh_) / 2, dreh: Math.atan2(dy, dx), neig: schiff ? 0 : Math.atan2(zv - zh_, len), scher: bb, sel: isSel, ll: llm, tr, o });
   }
   for (const c of aus) Z3.liste.push(c); return true;
 }
