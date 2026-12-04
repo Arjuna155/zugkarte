@@ -7,6 +7,7 @@ import { BUS } from "../kern/busse.js";
 import { ebene } from "../ui/ebenen.js";
 import { landschaftStil, DEM_URL } from "./landschaft.js";
 import { bodenProtokoll } from "./boden.js";
+import { musterAnmelden } from "./muster.js";
 import { S } from "../zustand.js";
 import { $, X, Y, wgs, fc, dekodiere, glatt, melde, an, istHandy } from "../util.js";
 
@@ -53,6 +54,7 @@ function karteBauen(stil) {
   if (typeof stil !== "string") { let geladen = false; map.once("load", () => geladen = true);
     map.on("error", e => { if (!geladen && !K.ersatzStil && /layers\[|style|Style/.test(String(e && e.error && e.error.message))) { K.ersatzStil = true; console.warn("Landschaftsstil fehlerhaft, nehme Karte:", e.error.message); setTimeout(() => karteBauen(STIL_URL), 0); } }); }
   // kein Massstab: MapLibre rechnet ihn mit Gelände bei jeder Bewegung über readPixels (bremst die Grafikkarte aus)
+  musterAnmelden(map);   // gemalte Flächenmuster (Wald, Gebüsch, Reben, Obst, Sumpf), siehe muster.js
   try { new ResizeObserver(() => map.resize()).observe($("map")); } catch (e) { }
   // Beim Ziehen/Zoomen von Hand mit Auflösung 1 zeichnen (bei hochauflösendem Bildschirm halb so viele Bildpunkte oder weniger),
   // 250 ms nach dem Loslassen wieder scharf (Leistung 21.11.). Kamera folgen (folgen.js) bewegt ohne Hand → bleibt scharf.

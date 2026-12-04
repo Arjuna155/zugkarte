@@ -9,7 +9,7 @@
 function werk() {
   const DEM_URL = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";   // wie landschaft.js
 
-  const N = 128;                                   // Pixel je Kachel (als 256er-Kachel ausgeliefert, weich vergrössert)
+  const NN = z => z >= 15 ? 256 : 128;             // Pixel je Kachel (als 256er-Kachel ausgeliefert); nah doppelt, damit Furchen scharf sind
   const ERDE = 40075016.7;
   const hash = (x, y) => { let h = (x | 0) * 374761393 + (y | 0) * 668265263; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const glatt = t => t * t * (3 - 2 * t);
@@ -52,7 +52,7 @@ function werk() {
   }
 
   async function kachel(z, x, y) {
-    const Z = 2 ** z, X0 = x / Z, Y0 = y / Z, st = 1 / (Z * N);
+    const N = NN(z), Z = 2 ** z, X0 = x / Z, Y0 = y / Z, st = 1 / (Z * N);
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (Y0 + .5 / Z)))), M = ERDE * Math.cos(lat);   // Meter je Welteinheit
     // Geländemodell: alle z10-Kacheln, die diese Kachel berührt (meist eine)
     const D = new Map();
@@ -71,6 +71,9 @@ function werk() {
     }
     const { wiese, acker } = palette(), bild = new ImageData(N, N), P = bild.data, ZELLE = 120;
     const feldStaerke = Math.min(1, Math.max(0, (z - 11.5) / 1.5));
+    const px = st * M;   // Meter je Bildpunkt: feine Muster nur, wenn sie mehrere Bildpunkte gross sind (sonst flimmern sie)
+    const sichtbar = periode => Math.min(1, Math.max(0, (periode / px - 2.5) / 2.5));
+    const furche = sichtbar(5), maehen = sichtbar(14), gras = sichtbar(3);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const mx = (X0 + (i + .5) * st) * M, my = (Y0 + (j + .5) * st) * M;
       let r = 0, g = 0, b = 0, a = 0;
@@ -91,12 +94,19 @@ function werk() {
         }
         const f = h1 < .58 ? wiese[Math.floor(h1 / .58 * 4) % 4] : acker[Math.floor((h1 - .58) / .42 * 4) % 4];
         over(f[0], f[1], f[2], ms * (h1 < .58 ? .32 : .5));
+        // Bewirtschaftung je Parzelle in eigener Richtung (meist längs der Parzelle, manchmal quer):
+        // Äcker mit Furchen (5 m), Wiesen mit hellen/dunklen Mähstreifen (14 m)
+        const quer = h1 * 97 % 1 < .25, ax = quer ? -sw : cw, ay = quer ? cw : sw, s = lx * -ay + ly * ax;
+        if (h1 >= .58 && furche > 0) { const t = Math.sin(s / 5 * 6.2832 + h1 * 40); over(70, 56, 40, ms * furche * .22 * Math.max(0, t)); over(236, 222, 180, ms * furche * .1 * Math.max(0, -t)); }
+        else if (h1 < .58 && maehen > 0 && h1 * 31 % 1 < .6) { const t = Math.sin(s / 14 * 6.2832 + h1 * 20) > 0 ? 1 : -1; over(t > 0 ? 236 : 70, t > 0 ? 242 : 96, t > 0 ? 190 : 50, ms * maehen * (t > 0 ? .07 : .06)); }
         const rain = (Math.sqrt(d2) - Math.sqrt(d1)) * ZELLE;   // Abstand zur Parzellengrenze (ungefähr in m)
         if (rain < 3) over(92, 116, 66, ms * .28 * (1 - rain / 3));
       }
       // Flecken (hell/dunkel) überall
       const n = rausch(mx / 350, my / 350) * .6 + rausch(mx / 60 + 17, my / 60) * .4 - .5;
       if (n > 0) over(250, 246, 205, .2 * n); else over(38, 58, 28, .26 * -n);
+      // nah: feine Grasstruktur (Büschel 3 m und 1 m), sanft
+      if (gras > 0) { const q = rausch(mx / 3 + 41, my / 3) * .65 + rausch(mx / 1.1, my / 1.1 + 7) * .35 - .5; if (q > 0) over(214, 226, 160, gras * .14 * q * 2); else over(52, 78, 36, gras * .16 * -q * 2); }
       const o = (j * N + i) * 4; P[o] = r; P[o + 1] = g; P[o + 2] = b; P[o + 3] = a * 255;
     }
     const c = new OffscreenCanvas(N, N); c.getContext("2d").putImageData(bild, 0, 0);

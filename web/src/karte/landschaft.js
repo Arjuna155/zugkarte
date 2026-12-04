@@ -40,10 +40,22 @@ export function landschaftStil(stil) {
     const lc = (id, filt, farbe, o = {}) => L.push({ id, type: "fill", source: basis, "source-layer": "landcover", filter: filt, paint: { "fill-color": farbe, "fill-antialias": false, ...o } });
     lc("ls-park", ["match", ["get", "subclass"], ["park", "recreation_ground", "golf_course", "allotments", "plant_nursery"], true, false], FARBE.park, { "fill-opacity": .7 });
     lc("ls-rebe", ["match", ["get", "subclass"], ["orchard", "vineyard"], true, false], FARBE.rebe, { "fill-opacity": .8 });
+    // gemalte Muster (muster.js) über den flachen Farben, ab Zoom 10 eingeblendet – darunter bleibt die flache Farbe
+    const mu = (id, filt, bild, o = .9) => L.push({ id, type: "fill", source: basis, "source-layer": "landcover", minzoom: 10, filter: filt, paint: { "fill-pattern": bild, "fill-antialias": false, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 10, 0, 11, o] } });
+    mu("ls-rebe-m", ["==", ["get", "subclass"], "vineyard"], "m-rebe", .85);
+    mu("ls-obst-m", ["==", ["get", "subclass"], "orchard"], "m-obst", .85);
     lc("ls-sumpf", ["any", ["==", ["get", "subclass"], "swamp"], ["==", ["get", "class"], "wetland"]], FARBE.sumpf, { "fill-opacity": .8 });
+    mu("ls-sumpf-m", ["any", ["==", ["get", "subclass"], "swamp"], ["==", ["get", "class"], "wetland"]], "m-sumpf", .8);
     lc("ls-gebuesch", ["match", ["get", "subclass"], ["scrub", "woody_plant"], true, false], FARBE.gebuesch, { "fill-opacity": .9 });
+    mu("ls-gebuesch-m", ["match", ["get", "subclass"], ["scrub", "woody_plant"], true, false], "m-gebuesch", .85);
     lc("ls-wald-licht", ["==", ["get", "subclass"], "loose_forest"], FARBE.waldLicht, { "fill-opacity": .9 });
-    lc("ls-wald", ["any", ["match", ["get", "subclass"], ["forest", "wood"], true, false], ["==", ["get", "class"], "wood"]], FARBE.wald, { "fill-opacity": .95 });
+    mu("ls-wald-licht-m", ["==", ["get", "subclass"], "loose_forest"], "m-wald-licht", .85);
+    const WALD = ["any", ["match", ["get", "subclass"], ["forest", "wood"], true, false], ["==", ["get", "class"], "wood"]];
+    lc("ls-wald", WALD, FARBE.wald, { "fill-opacity": .95 });
+    mu("ls-wald-m", WALD, "m-wald", .95);
+    // Waldrand: weicher dunkler Saum (Schatten der Randbäume), nah breiter
+    L.push({ id: "ls-waldrand", type: "line", source: basis, "source-layer": "landcover", minzoom: 11, filter: WALD, layout: { "line-join": "round" },
+      paint: { "line-color": "#34492a", "line-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0, 12, .45], "line-width": meter(9), "line-blur": meter(7) } });
     lc("ls-sand", ["==", ["get", "class"], "sand"], "#d6c9a3", { "fill-opacity": .8 });
   }
   if (relief) {   // Fels, Geröll und Eis aus dem Relief (swisstopo)
