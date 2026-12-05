@@ -3,7 +3,8 @@
 Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte auf Deutsch (Schweizer Schreibweise: «ss» statt «ß»).
 
 ## Architektur
-- Statische Einzelseite `app/public/index.html`, gebaut von `tools/build.py` aus `src/template.html` + `data/`. Nach jeder Änderung an Vorlage oder Daten **immer** `python3 tools/build.py` laufen lassen und das Ergebnis mitcommitten.
+- Website aus `web/` (siehe «Neue Website aus Modulen»); `tools/build.py` baut daraus nur noch die Daten (basis/ersatz, fahrplan_basis.json, sperren.json, uics.json). Nach jeder Änderung an `web/` oder `data/` **immer** `python3 tools/build.py && node tools/web_bauen.mjs` laufen lassen und das Ergebnis mitcommitten.
+- Alte 2D-Karte (`src/template.html`) und alte 3D-Seite (`src/template3d.html`, `mach_3d.py`, `src/karte3d*.js`) am 05.12.2026 auf Arjunas Wunsch gelöscht; `/2d`, `/3d`, `/index.html` leiten auf `/` um. Damit sind auch Windows-Programm und Claude-Artifact-Fassung (lebten von der 2D-Vorlage) eingestellt. `app/public/index.html` ist nur noch ein Platzhalter, weil ältere launcher.js eine Version nur mit dieser Datei annehmen (neuer Launcher prüft karte.html).
 - `app/server.js` (Node 22, keine Abhängigkeiten) liefert die Seite aus, injiziert `window.ZK_LOCAL={mode:"server"}` und stellt `/api/verspaetungen` bereit (SIRI-ET, gecacht 60 s, nur auf Anfrage).
 - Auf dem NAS (UGREEN, UGOS Pro, Docker) läuft `deploy/launcher.js` im Container `node:22-alpine`. Er prüft alle 5 Min. `main` auf GitHub, lädt `app/` als Tarball, startet die neue Version und prüft `/api/ping`. Schlägt das fehl, bleibt die alte Version aktiv.
 - Öffentlich erreichbar über Tailscale Funnel (Container `zugkarte-tailscale`, https://zugkarte.numbat-pike.ts.net). Funnel braucht im Tailnet-ACL `nodeAttrs` mit `"attr": ["funnel"]`. Ab Compose v4 teilt Tailscale das Netzwerk mit `zugkarte` (`network_mode: service:zugkarte`) und leitet auf `127.0.0.1:8080` – über den Containernamen gab es im Userspace-Modus 502.
@@ -23,10 +24,10 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 - Netz neu bauen: GTFS-Auszug + OSM im Browser holen (siehe oben), dann `python3 tools/oev_netz.py && python3 tools/build.py`.
 
 ## 3D-Karte (Etappe 2, Hauptseite seit 26.10.2026)
-- `src/template3d.html` → `app/public/3d.html` (build.py, gleiche Platzhalter), Server liefert sie seit 28.10. nur noch unter `/3d` aus (Hauptseite ist die neue Website aus `web/`); die 2D-Karte unter `/2d`. MapLibre GL 5.6.0 (CSP-Build) liegt selbst ausgeliefert in `app/public/lib/` (`/lib/…`).
+- (gelöscht 05.12.2026) Die alte 3D-Seite lief unter `/3d`. Weiter gültig: MapLibre GL 5.6.0 (CSP-Build) liegt selbst ausgeliefert in `app/public/lib/` (`/lib/…`).
 - Grundkarte: swisstopo-Vektorkacheln (`vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json`), Gelände: Mapterhorn (`tiles.mapterhorn.com/{z}/{x}/{y}.webp`, terrarium, 512 px), beide ohne Schlüssel.
-- `src/template3d.html` wird von `tools/mach_3d.py` aus `src/template.html` ERZEUGT (nicht von Hand ändern): ganze Logik der 2D-Karte (Fahrplan, Echtzeit, Sperrungen, Abfahrten, Suche, Seitenleiste) bleibt, die Darstellung (SVG/Canvas) wird durch `src/karte3d.js` (MapLibre, Ebenen, Klicks) und `src/karte3d_frame.js` (Fahrzeuge als GeoJSON ~15×/s) ersetzt. Nach Änderungen an der 2D-Vorlage: `python3 tools/mach_3d.py && python3 tools/build.py`.
-- Kartenkoordinaten → WGS84 per swisstopo-Näherung; Linien mit Chaikin geglättet. `/2d` = alte Karte.
+
+- Kartenkoordinaten → WGS84 per swisstopo-Näherung; Linien mit Chaikin geglättet.
 - Schriften der swisstopo-Grundkarte nur bis U+00FF: Zeichen wie «–» oder «′» in Symbol-Ebenen lassen die ganze Quelle ausfallen (Labels werden bereinigt).
 
 ## Neue Website aus Modulen (Umbau 28.10.2026, Hauptseite `/`, auch `/v2`)
@@ -35,7 +36,6 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 - Daten: build.py schreibt `app/public/daten/basis.<hash>.json` (Netz, Bahnhöfe, Kanten, UIC) und `ersatz.<hash>.json` (Wochentagsfahrplan, nur geladen, wenn der Server keinen Tagesfahrplan hat); Namen stehen als `window.ZK_DATEN` in der Seite. Server liefert `/js/*` und `/daten/*` mit `immutable`.
 - Leistungsregeln: Fahrplan in Zeitfenstern zu 3 h (`/api/fahrplan?d=…&f=0…15`); Zeitindex in 10-Min.-Fenstern (nur fahrende Züge prüfen); Fahrzeuge als WebGL-Punkte statt GeoJSON; Neuberechnung nur, wenn sich ein Zug um ≥ ½ Pixel bewegt haben kann (herausgezoomt ~1×/s); voller Durchgang 2×/s, dazwischen nur Züge nahe am Bildausschnitt; Beschriftungen 4×/s nur ab Zoom 12.5.
 - Messung (4× gedrosselte CPU, Playwright): alt → neu: Laden 3.9 MB → 0.6 MB, Speicher 209 → 52 MB, Skriptzeit Schweiz 404 → ~30 ms/s, Zürich mit 3D-Zügen 132 → ~100 ms/s.
-- Die alte 3D-Seite (`src/template3d.html` über `mach_3d.py`) liegt noch unter `/3d` (eingefroren, nicht mehr weiterentwickeln), die 2D-Karte unter `/2d`; `web/src/karte/modelle.js` wird von beiden benutzt (mach_3d.py entfernt die `export`-Zeile).
 
 ## 3D-Welt, erste Fassung (28.10.2026) und Ebenen-Schalter
 - `web/src/karte/welt3d.js`: Gebäude als `fill-extrusion` aus der Grundkarten-Quelle (source-layer `building`, `render_height`/`render_min_height`, ab Zoom 14). Brücken (Fahrbahn, Brüstungen, Pfeiler) und Tunnelportale per three.js aus `transportation` mit `brunnel` bridge/tunnel (Klassen rail, transit, motorway … minor), nach jedem Verschieben neu für den Ausschnitt (ab Zoom 14, nur mit Gelände). Brückenhöhe: «Wasserstand» zwischen den Talseiten (Stück ± 150 m), an echten Enden (gleichartige Strecke ohne Brücke schliesst an) Geländehöhe. Portale nur an echten Enden.
@@ -62,7 +62,7 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 - Trams und Metro fahren ab Zoom 13.2 als 3D-Modelle (Ebene «zuege3d»). Tagesfahrplan-Zeilen der Trams/Metro/Schiffe tragen jetzt «Kat,Linie,Ziel,,agency_id» (UMRECHNUNG 5).
 - `web/src/karte/modelle.js`: Tram-Baureihen (`TRAM(...)`: Niederflur, Gelenkwagen aus kurzen Modulen, Meterspur) je Unternehmen über `TRAM_AG` (3849/849 VBZ, 773 VBG, 823 BVB, 37 BLT, 827 Bernmobil, 41 Limmattalbahn, 881 TPG, 151 tl-Metro); Formation-Dienst gibt es für Trams nicht, immer `rueckfall`.
 - `zuege3d.js`: Tram steht mit der Spitze an der Haltestelle (Zug: Mitte am Bahnsteig), Richtung je Modul über ±5 m, enge Kurven gelten nicht als Wende, Abstecher am Halt (bis 60 m) werden gekürzt. Einrasten auf Kartengleise: Trams bevorzugen das RECHTE Gleis, Einrasten nur, wenn die Richtung passt (Kreuzungen).
-- `tools/oev_netz.py`: Weg im 20-m-Raster wird auf die echten OSM-Gleise zurückgelegt (auf demselben Gleis bleiben, Zacken entfernen, Halte auf den Weg projiziert). Neu `kanten1` (1 m genau) → in der Basisdatei als `kanten1`, die Seite rechnet mit `B.KF(k)` (100 statt 10). Alte Seiten /2d, /3d nutzen weiter `kanten` (10 m).
+- `tools/oev_netz.py`: Weg im 20-m-Raster wird auf die echten OSM-Gleise zurückgelegt (auf demselben Gleis bleiben, Zacken entfernen, Halte auf den Weg projiziert). Neu `kanten1` (1 m genau) → in der Basisdatei als `kanten1`, die Seite rechnet mit `B.KF(k)` (100 statt 10).
 
 ## Schiffe in 3D (28.10.2026)
 - Schiffe fahren ab Zoom 13.2 als 3D-Modelle (Ebene «zuege3d»). `modelle.js`: `bauSchiff()` (Rumpf mit spitzem Bug, Reling, Deckhäuser mit Fenstern, Flagge) in vier Arten: Motorschiff, Raddampfer (Schaufelradkästen, Kamin), Autofähre (Brücke quer, Autos auf Deck), kleines Schiff. `SCHIFF_AG` je Unternehmen (Länge, Breite, Farbe, Anteil Raddampfer), `FAEHRE_AG` für FAE. Welches Schiff eine Fahrt fährt, steht nicht im Fahrplan → Raddampfer nach festem Zufall (Abfahrtszeit + erster Halt), also plausibel, nicht echt.
@@ -72,7 +72,7 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 
 ## Bergbahnen (28.10.2026)
 - Standseilbahnen (FUN) und Luftseilbahnen (PB Pendelbahn, GB Gondelbahn, SL Sesselbahn) kommen direkt aus dem GTFS des Servers – ohne Netz in der Basisdatei. `fahrplan.js` (`bergbahnArt`: route_desc bzw. route_type 1300–1499/1700–1799/5–7, ohne Aufzüge/Skilifte): Halte je Station (Didok bzw. parent_station) mit Index ab `offset` = Anzahl Kartenhalte (`B.st.length`), Kanten gerade, Tempo < 60 km/h. Schreibt `DATA_DIR/fahrplan/bergbahnen.json` ({v, basis, offset, halte [[Name,E,N]], kanten [[a,b,Art]]}); Tagesdateien tragen `bbv` (UMRECHNUNG 6).
-- server.js: `/api/bergbahnen`; Fahrplanfenster liefern `bbv`; ganzer Tag (alte Seiten /2d, /3d) ohne Bergbahn-Zeilen (`fahrplanOhneBB`).
+- server.js: `/api/bergbahnen`; Fahrplanfenster liefern `bbv`; ohne `f` der ganze Tag unverändert (die alte Umformung für /2d, /3d ist weg).
 - Seite: `kern/bergbahnen.js` lädt das Netz vor dem ersten Fenster mit `bbv` und hängt Halte an `SN` (nur wenn `SN.length === offset`), Zeilen mit unbekannten Halten werden weggelassen. Klasse `bb` («Bergbahn», Farbe `--tbb`), Punkte ab Zoom 10, Linien `bergbahn` (gestrichelt) und `bergbahn-fun`.
 - Standseilbahnen folgen seit 13.11.2026 wie Züge dem Kartengleis (`gleisFolgen`, swisstopo rail/funicular) – unsere Kante ist gerade, die Polybahn stand daneben; Höhe dann mindestens Gelände an der wirklichen Lage.
 - 3D (`modelle.js` `bauBergbahn`, `BB_TYP`): Standseilbahnwagen auf dem Gelände, beim Zeichnen geschert (Wände senkrecht); Kabinen/Sessel hängen am Seil. Seilprofil je Kante (`seilProfil` in zuege3d.js): 10 m über Grund, obere konvexe Hülle (spannt über Täler), Seile als Linien im Umkreis 8 km.
@@ -94,7 +94,7 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 
 ## Züge wie in echt, erste Fassung (29.10.2026)
 - Fahrdynamik (`kern/wege.js` `fahrt()`): zwischen zwei Halten anfahren – gleichmässig fahren – bremsen (Trapez-Profil, Fahrzeit des Fahrplans geht genau auf), Werte je Klasse in `DYN` (Anfahren/Bremsen m/s²: fv .45/.6, rv .7/.8, s .85/.9, Tram 1.1/1.2, Schiff .12/.15, Bergbahn .5/.6); bei knappem Fahrplan kräftiger. Halte mit gleicher Ankunfts- und Abfahrtsminute: 30 s Halt (je 15 s von den Nachbarabschnitten; nicht bei Schiffen/Bergbahnen).
-- Gleis: `fahrplan.js` (UMRECHNUNG 7) hängt an jeden Bahnhalt «@Gleis» (GTFS `platform_code`), z. B. `19,420,422@7`; schreibt `DATA_DIR/fahrplan/gleise.json` ({basis, gleise: {Bahnhofsindex: {Gleis: [E,N]}}}, Mittel der Kanten) → `/api/gleise`. Ganzer Tag für alte Seiten ohne «@…»; server.js/formation.js lesen Zeiten ohne «@…». Echtzeit: SIRI-ET `DeparturePlatformName`/`ArrivalPlatformName` als 7. Feld je Halt → `rt.G` (Gleisänderungen).
+- Gleis: `fahrplan.js` (UMRECHNUNG 7) hängt an jeden Bahnhalt «@Gleis» (GTFS `platform_code`), z. B. `19,420,422@7`; schreibt `DATA_DIR/fahrplan/gleise.json` ({basis, gleise: {Bahnhofsindex: {Gleis: [E,N]}}}, Mittel der Kanten) → `/api/gleise`.; server.js/formation.js lesen Zeiten ohne «@…». Echtzeit: SIRI-ET `DeparturePlatformName`/`ArrivalPlatformName` als 7. Feld je Halt → `rt.G` (Gleisänderungen).
 - Seite: `kern/gleislage.js` (`gleisPunkt(i, gl)`), `zuege3d.js`: im Bahnhof und 600 m davor/danach Zugmitte auf Höhe der Kante (weich eingeblendet), Einrasten auf das Gleis neben der Kante (Abfragepunkt seitlich verschoben, ohne Links-Vorzug). Sektoren noch nicht (keine Sektorlage in den Daten).
 
 ## Halt am richtigen Sektor (11.11.2026)
@@ -116,7 +116,7 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 - Test ohne GTFS: `/tmp`-Skript ergänzt die Bergbahn-Test-ZIP um Buslinien; Testwelt mit Strassenraster östlich vom HB.
 
 ## Leistung (01.11.2026)
-- Grösste Bremse war `gl.readPixels`: MapLibre liest mit Gelände bei jedem `map.unproject` und bei `queryRenderedFeatures` Pixel von der Grafikkarte zurück (wartet, bis sie fertig ist). Deshalb: kein `ScaleControl`; Mausereignisse rechnen `lngLat` erst bei Zugriff (Änderung direkt in `app/public/lib/maplibre-gl-csp.js`, Klassen MapMouseEvent/MapTouchEvent, Version in index.html `?v=5.6.0-zk2` – bei einem MapLibre-Update erneut einbauen); Hinweise beim Zeigen fragen Kartenobjekte erst ab, wenn die Maus 140 ms ruht; keine `map.on("mouseenter", Ebene)` (fragt bei jeder Bewegung ab); für zufällige Bildpunkte `map.transform.screenPointToLocation(new maplibregl.Point(x, y))` (ohne Gelände). `map.getBounds()` ist unbedenklich.
+- Grösste Bremse war `gl.readPixels`: MapLibre liest mit Gelände bei jedem `map.unproject` und bei `queryRenderedFeatures` Pixel von der Grafikkarte zurück (wartet, bis sie fertig ist). Deshalb: kein `ScaleControl`; Mausereignisse rechnen `lngLat` erst bei Zugriff (Änderung direkt in `app/public/lib/maplibre-gl-csp.js`, Klassen MapMouseEvent/MapTouchEvent, Version in web/index.html `?v=5.6.0-zk2` – bei einem MapLibre-Update erneut einbauen); Hinweise beim Zeigen fragen Kartenobjekte erst ab, wenn die Maus 140 ms ruht; keine `map.on("mouseenter", Ebene)` (fragt bei jeder Bewegung ab); für zufällige Bildpunkte `map.transform.screenPointToLocation(new maplibregl.Point(x, y))` (ohne Gelände). `map.getBounds()` ist unbedenklich.
 - Höhenfarben (02.11.2026, zk2): MapLibre 5.6 lud bei `color-relief` (`ls-hoehe`) die Höhendaten jeder Kachel bei JEDEM Bild neu hoch (gemessen 11–16 MB pro Bild, über 80 % der Bildzeit in der Zürich-Ansicht). Änderung direkt in `app/public/lib/maplibre-gl-csp.js` (Zeichenfunktion für colorRelief): `update()` nur, wenn `tile.zkDemHoch !== tile.dem`. Behoben ab MapLibre 6.6.0 (#8209) – bei einem Update auf ≥ 6.6 entfällt die Änderung. Messung: Projekt-Dokument «messung-leistung-2026-11-02».
 - Bildtakt: `bildIn(map, ms)` (util.js) statt `triggerRepaint()` in Endlosschleife. Verkehr nach Pixeltempo (½ Bildpunkt, 33 ms … 1 s), Regen/Schnee 30/s (Handy 20), nur Nebel/Wolken 10/s, Wasser 30/s (Handy 15).
 - Nachladen (02.11.2026): Neuaufbauten der Ebenen (Gleise, Bahnhöfe, Wasser, Strassen, Dächer, Bäume, Bauwerke, Verkehr) laufen über `nachLaden(map, name, fn, warte, vorrang)` (util.js): je Ebene höchstens einmal vorgemerkt, erst wenn die Karte ruht, nacheinander nach Vorrang (Gleise 1, Bahnhöfe 2, Wasser 3, Strassen 4, Dächer 5, Bäume/Bauwerke 6, Verkehr 7), mit einem gezeichneten Bild dazwischen. `quellMerkmale(map, quelle, schicht)` liest `querySourceFeatures` einmal und teilt es, bis neue Kacheln der Quelle kommen oder die Karte bewegt wird (Ergebnis nicht verändern!). Nebel-/Wolkenflächen nur neu, wenn der Ausschnitt den gebauten Bereich verlässt oder > 0,8 Zoomstufen ändert; Gitter 56 (Handy 40), Flächen ohne Nebel/Wolken werden nicht gebaut. Hinweise beim Zeigen nur mit Maus (`(hover: hover)`). web_bauen.mjs: Preload von MapLibre mit derselben Adresse wie das Skript (`?v=…`), sonst wurde es zweimal geladen.
@@ -231,16 +231,15 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 
 ## Deployment = push auf main
 Alles auf `main` geht innerhalb von ~5 Minuten live. Vor dem Push lokal prüfen:
-1. `python3 tools/build.py`
+1. `python3 tools/build.py && node tools/web_bauen.mjs`
 2. `node --check app/server.js deploy/launcher.js`
 3. `PORT=18080 node app/server.js` starten, `curl -s 127.0.0.1:18080/api/ping`, Seite im Headless-Browser (Playwright) auf JS-Fehler prüfen.
 Grössere Umbauten zuerst auf einem Branch, mit Arjuna absprechen, dann mergen.
 
-## Seiten-Code (src/template.html)
-- Karte in SVG (Netz, Seen, Bahnhöfe) + Canvas (Züge). Koordinaten = LV95 / 100 (x = (E−2480000)/100, y = (1300000−N)/100).
+## Koordinaten und Fahrplanformat
+- Koordinaten = LV95 / 100 (x = (E−2480000)/100, y = (1300000−N)/100).
 - Fahrplan pro Tagestyp `wd`/`sa`/`su`; Zeiten in Minuten ab Mitternacht Schweizer Zeit; Bahnhofsindex hexadezimal.
 - Echtzeit-Abgleich über (Bahnhof, Sollzeit); Verspätung wird vorwärts weitergereicht.
-- Drei Betriebsarten: Claude-Artifact (mcp host:ZugKarte_Echtzeit), Windows-Programm (`ZK_LOCAL.mode` ≠ server, mit Schlüsselformular), Website (`mode:"server"`, ohne Schlüsselformular).
 
 ## Deutschland (zurzeit AUS)
 - Seit 25.10.2026 ausgeschaltet: Arjuna will sich zuerst ganz auf die Schweiz konzentrieren. Schalter `MIT_DEUTSCHLAND` in `tools/build.py`; Daten und Werkzeuge bleiben im Repo. Bei `False` fehlen DE-Grundkarte, -Netz, DE-Knopf und Grenzzüge (Schweizer Fahrplan wie vorher an der Grenze gekappt).
@@ -258,7 +257,7 @@ Grössere Umbauten zuerst auf einem Branch, mit Arjuna absprechen, dann mergen.
 - `app/formation.js`: Train Formation Service (`/formation/v2/formations_vehicle_based`, gleicher Schlüssel wie SIRI-ET). Hintergrund-Lader ≤ 40 Abfragen/Min. (`ZK_FORMATION_PRO_MIN`), zuerst Züge der nächsten 3 h, dann heute, dann morgen. Speichert `DATA_DIR/formation/JJJJ-MM-TT.json` und `typisch.json` (letzte Zusammensetzung je «EVU:Zugnr» als Rückfall). Zuordnung GTFS agency_id → EVU in `EVU`. `/api/formation?d=…[&w=EVU:Nr]`, `/api/formation/status`. Bei 401/403: Schlüssel nicht für den Dienst abonniert (Pause 1 h), 429: Pause 10 Min.
 - Kompaktformat je Wagen «Typ,Länge,Klasse,Einheit[,von,bis]» (Einheit = gleiche parentEvn).
 - Tagesfahrplan-Zeilen tragen jetzt «Kat,Linie,Ziel,Zugnr,agency_id» (UMRECHNUNG 4).
-- Seite: `src/zuege3d_modelle.js` (Baureihen als Parametersätze, Geometrie mit Farbe je Fläche, Regeln typeCodeName → Baureihe, Rückfall nach Linie/Unternehmen), `src/zuege3d.js` (three.js r158 aus `/lib/three.min.js`, Custom Layer «zuege3d», Wagen entlang des Laufwegs, Abschnitte an Kopfbahnhöfen, Gleishöhe = Gelände mit Steigungsgrenze). mach_3d.py fügt beide vor karte3d_frame.js ein. Ab Zoom 13.2; Punkte der 3D-Züge werden unsichtbar (`d3`).
+- (Erste Fassung, Dateien in src/ gelöscht; heute web/src/karte/modelle.js und zuege3d.js) Seite: `src/zuege3d_modelle.js` (Baureihen als Parametersätze, Geometrie mit Farbe je Fläche, Regeln typeCodeName → Baureihe, Rückfall nach Linie/Unternehmen), `src/zuege3d.js` (three.js r158 aus `/lib/three.min.js`, Custom Layer «zuege3d», Wagen entlang des Laufwegs, Abschnitte an Kopfbahnhöfen, Gleishöhe = Gelände mit Steigungsgrenze). mach_3d.py fügt beide vor karte3d_frame.js ein. Ab Zoom 13.2; Punkte der 3D-Züge werden unsichtbar (`d3`).
 - Lokaler Test ohne Kacheln: Stil per Playwright-Route durch einen leeren Stil ersetzen, Gelände aus (`setze3d(false)`), Formation-API mit `OTD_FORMATION_URL` auf einen Mock.
 
 ## Zugmodelle im Detail (03.12.2026)
@@ -279,4 +278,4 @@ Entscheid 28.10.: bleibt eine Website (keine Game-Engine), Leistung ist harte An
 Etappen: 1 3D-Züge fertig → 2 Züge wie in echt (Gleis/Sektor, Anfahren/Bremsen) → 3 3D-Welt (Entscheid MapLibre oder Cesium) → 4 Trams 3D → 5 Bergbahnen/Schiffe → 6 Busse → 7 Wetter/Verkehr.
 
 ## Offene Punkte
-- Eingebauter Fallback-Fahrplan (data/fahrplan/*.txt) ist vom Fahrplan 2026; auf der Website ersetzt ihn der GTFS-Fahrplan. Für Artifact/Windows-Programm ggf. später aus GTFS neu erzeugen.
+- Eingebauter Fallback-Fahrplan (data/fahrplan/*.txt → ersatz.<hash>.json) ist vom Fahrplan 2026; auf der Website ersetzt ihn der GTFS-Fahrplan.

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Baut die fertige Kartenseite app/public/index.html aus src/template.html und den Daten in data/.
+"""Baut die Daten der Website aus data/: app/public/daten/basis.<hash>.json und ersatz.<hash>.json, dazu
+app/fahrplan_basis.json, app/sperren.json und app/uics.json. Die Seite selbst baut danach tools/web_bauen.mjs.
+(Die alte 2D-Karte aus src/template.html und die alte 3D-Seite wurden am 05.12.2026 gelöscht.)
 
-Aufruf (im Repo-Stammverzeichnis):  python3 tools/build.py
-Danach app/public/index.html mit committen – der Server auf dem NAS liefert genau diese Datei aus.
+Aufruf (im Repo-Stammverzeichnis):  python3 tools/build.py && node tools/web_bauen.mjs
 """
 import json, pathlib
 
@@ -60,42 +61,6 @@ import sys; sys.path.insert(0, str(ROOT / "tools")); import fahrplan_basis
 fb = fahrplan_basis.build(lines, stations, load("stuic.json"), stx, oev, oev_name)
 (ROOT / "app" / "fahrplan_basis.json").write_text(json.dumps(fb, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
-values = {
-    "__FPV__": fb["v"],
-    "__TT__": fahrplan,
-    "__STX__": stx,
-    "__KANTEN__": kanten,
-    "__OEV__": oev_art,
-    "__STUIC__": load("stuic.json"),
-    "__GEO__": load("geo.json"),
-    "__DE__": load("deutschland.json") if MIT_DEUTSCHLAND else {"country": "", "states": "", "labels": [], "box": [0, 0, 1, 1]},
-    "__DENETZ__": load("deutschland_netz.json") if MIT_DEUTSCHLAND else {"f": "", "m": "", "b": "", "st": []},
-    "__ST__": load("stations.json"),
-    "__LINES__": lines,
-    "__TIER0__": netz["stufe0"],
-    "__TIER1__": netz["stufe1"],
-}
-
-html = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-for key, val in values.items():
-    assert key in html, f"Platzhalter {key} fehlt in src/template.html"
-    html = html.replace(key, json.dumps(val, ensure_ascii=False, separators=(",", ":")))
-
-head = ('<!doctype html><html lang="de"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-        '<meta name="description" content="Interaktive Karte des Schweizer Bahnnetzes mit allen Zügen nach Fahrplan und in Echtzeit.">'
-        '<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%2316222b%22/%3E%3Cpath d=%22M5 22c6-1 8-12 22-12%22 stroke=%22%23fff%22 stroke-width=%223%22 fill=%22none%22 stroke-linecap=%22round%22/%3E%3Ccircle cx=%2216%22 cy=%2214.5%22 r=%224%22 fill=%22%23e5484d%22 stroke=%22%23fff%22 stroke-width=%221.5%22/%3E%3C/svg%3E">'
-        '<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}'
-        'body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>'
-        '</head><body>')
-out = ROOT / "app" / "public" / "index.html"
-out.parent.mkdir(parents=True, exist_ok=True)
-out.write_text(head + html + "</body></html>", encoding="utf-8")
-# 3D-Karte (Prototyp, MapLibre GL) – gleiche Daten, eigene Seite /3d
-h3 = (ROOT / "src" / "template3d.html").read_text(encoding="utf-8")
-for key, val in values.items():
-    if key in h3: h3 = h3.replace(key, json.dumps(val, ensure_ascii=False, separators=(",", ":")))
-(ROOT / "app" / "public" / "3d.html").write_text(head.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\"><title>ÖV Schweiz 3D – ZugKarte</title>", 1) + h3 + "</body></html>", encoding="utf-8")
 # Neue Website (web/, tools/web_bauen.mjs): Daten als eigene, lange zwischenspeicherbare Dateien statt in der Seite
 import hashlib
 DATEN = ROOT / "app" / "public" / "daten"; DATEN.mkdir(parents=True, exist_ok=True)
@@ -118,5 +83,4 @@ sp = sperren_daten.build(lines, load("stations.json"), load("stuic.json"),
 (ROOT / "app" / "sperren.json").write_text(json.dumps(sp, separators=(",", ":")), encoding="utf-8")
 print(f"app/fahrplan_basis.json: Kennung {fb['v']}, {len(fb['kanten'])} Streckenteile")
 print(f"app/sperren.json: {len(sp['teile'])} Streckenteile, {len(sp['abfrage'])} Abfrage-Bahnhöfe")
-print(f"{out.relative_to(ROOT)}: {out.stat().st_size/1e6:.2f} MB")
 for k, f in web_daten.items(): print(f"app/public/{f}: {(ROOT / 'app' / 'public' / f).stat().st_size/1e6:.2f} MB")

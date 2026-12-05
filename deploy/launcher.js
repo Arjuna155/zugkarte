@@ -23,7 +23,7 @@ let state = { current: null, previous: null, bad: [] };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE, "utf8")) }; } catch {}
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 2));
 const relDir = sha => path.join(REL, sha);
-const hasRelease = sha => sha && fs.existsSync(path.join(relDir(sha), "app", "server.js")) && fs.existsSync(path.join(relDir(sha), "app", "public", "index.html"));
+const hasRelease = sha => sha && fs.existsSync(path.join(relDir(sha), "app", "server.js")) && (fs.existsSync(path.join(relDir(sha), "app", "public", "karte.html")) || fs.existsSync(path.join(relDir(sha), "app", "public", "index.html")));
 
 // ---- GitHub ----
 const GH = { "User-Agent": "ZugKarte-Updater", "X-GitHub-Api-Version": "2022-11-28" };

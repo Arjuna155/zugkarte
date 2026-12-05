@@ -55,16 +55,13 @@ const UICS = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, "uics.json"
 const log = (...a) => console.log(new Date().toLocaleString("de-CH", { timeZone: "Europe/Zurich" }), ...a);
 
 // ---- Kartenseite vorbereiten (einmal beim Start, gzip vorberechnet) ----
-let RELIEF = null; try { RELIEF = fs.readFileSync(path.join(__dirname, "public", "relief.jpg")); } catch {}
 function seite(datei) {
   const raw = fs.readFileSync(path.join(__dirname, "public", datei), "utf8")
     .replace("<script", "<script>window.ZK_LOCAL=" + JSON.stringify({ mode: "server", version: VERSION }) + ";</script><script");
   return { raw: Buffer.from(raw), gz: zlib.gzipSync(raw, { level: 9 }), etag: '"' + crypto.createHash("sha1").update(raw).digest("hex").slice(0, 16) + '"' };
 }
-const PAGE = seite("index.html");
 // CSP der 3D-Karte – gilt auch für den Web-Worker (lädt die Kacheln selbst)
 const CSP3D = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.geo.admin.ch https://tiles.mapterhorn.com; connect-src 'self' https://*.geo.admin.ch https://tiles.mapterhorn.com; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'";
-let PAGE3D = null; try { PAGE3D = seite("3d.html"); } catch {}   // 3D-Karte (Prototyp, MapLibre)
 let PAGEV2 = null; try { PAGEV2 = seite("karte.html"); } catch {}   // neue Website aus web/ (Umbau 28.10.2026), vorerst unter /v2
 // Feste Dateien der neuen Website: js/app.<hash>.js und daten/*.<hash>.json – Name ändert sich mit dem Inhalt → lange zwischenspeicherbar
 let SW = null; try { const b = fs.readFileSync(path.join(__dirname, "public", "sw.js")); SW = { raw: b, gz: zlib.gzipSync(b, { level: 9 }) }; } catch {}
@@ -246,14 +243,6 @@ function json(req, res, code, obj, gz) {
 // Tagesfahrplan in Zeitfenstern zu 3 Stunden (Fenster f = 0 … 15, auch nach Mitternacht): nur Fahrten, die im Fenster
 // unterwegs sind (mit 90 Min. Reserve für Verspätungen). Die Seite lädt so nur, was sie gerade braucht.
 const FENSTER_MIN = 180, fpTage = new Map(), fpFenster = new Map();
-// Ganzer Tag für die alten Seiten (/2d, /3d): ohne Bergbahnen (deren Halte kennen sie nicht)
-const BB_KAT = require("./fahrplan.js").BB_KAT, fpOhneBB = new Map();
-function fahrplanOhneBB(d, buf) {
-  const c = fpOhneBB.get(d); if (c && c.buf === buf) return c.gz;
-  const j = JSON.parse(zlib.gunzipSync(buf)), zl = j.tt.split("\n");
-  j.tt = zl.filter((l, i) => !i || !BB_KAT.has(l.slice(0, l.indexOf(",")))).map((l, i) => i ? l.replace(/@[^;]*/g, "") : l).join("\n");   // ohne Gleisangaben (alte Seiten)
-  const gz = zlib.gzipSync(JSON.stringify(j)); fpOhneBB.set(d, { buf, gz }); if (fpOhneBB.size > 4) fpOhneBB.delete(fpOhneBB.keys().next().value); return gz;
-}
 // Lage der Gleise (Kanten) je Bahnhof, vom Fahrplan-Prozess aus dem GTFS (Halt am richtigen Gleis)
 let glCache = null;
 function gleisLage() {
@@ -327,19 +316,8 @@ const server = http.createServer(async (req, res) => {
     if (gzOk(req)) { res.writeHead(200, { ...h, "Content-Encoding": "gzip" }); return res.end(req.method === "HEAD" ? undefined : FB_SEITE.gz); }
     res.writeHead(200, h); return res.end(req.method === "HEAD" ? undefined : FB_SEITE.raw);
   }
-  if ((url.pathname === "/" && !PAGE3D && !PAGEV2) || url.pathname === "/index.html" || url.pathname === "/2d") {   // 2D-Karte (Rückfall)
-    if (req.headers["if-none-match"] === PAGE.etag) { res.writeHead(304, { ...SEC, ETag: PAGE.etag }); return res.end(); }
-    const h = { ...SEC, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", ETag: PAGE.etag, Vary: "Accept-Encoding" };
-    if (gzOk(req)) { res.writeHead(200, { ...h, "Content-Encoding": "gzip" }); return res.end(req.method === "HEAD" ? undefined : PAGE.gz); }
-    res.writeHead(200, h); return res.end(req.method === "HEAD" ? undefined : PAGE.raw);
-  }
-  if (((url.pathname === "/" && !PAGEV2) || url.pathname === "/3d" || url.pathname === "/3d.html") && PAGE3D) {   // alte 3D-Karte (bis 28.10.2026 Hauptseite), jetzt unter /3d
-    // 3D-Karte: Kacheln von swisstopo (Grundkarte) und Mapterhorn (Gelände)
-    const csp = CSP3D;
-    if (req.headers["if-none-match"] === PAGE3D.etag) { res.writeHead(304, { ...SEC, "Content-Security-Policy": csp, ETag: PAGE3D.etag }); return res.end(); }
-    const h = { ...SEC, "Content-Security-Policy": csp, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", ETag: PAGE3D.etag, Vary: "Accept-Encoding" };
-    if (gzOk(req)) { res.writeHead(200, { ...h, "Content-Encoding": "gzip" }); return res.end(req.method === "HEAD" ? undefined : PAGE3D.gz); }
-    res.writeHead(200, h); return res.end(req.method === "HEAD" ? undefined : PAGE3D.raw);
+  if (["/2d", "/3d", "/3d.html", "/index.html"].includes(url.pathname)) {   // alte 2D- und 3D-Karte (gelöscht 05.12.2026) → Hauptseite
+    res.writeHead(301, { ...SEC, Location: "/" + url.search, "Cache-Control": "public, max-age=86400" }); return res.end();
   }
   if ((url.pathname === "/" || url.pathname === "/v2") && PAGEV2) {   // Hauptseite: neue Website aus Modulen (seit 28.10.2026)
     if (req.headers["if-none-match"] === PAGEV2.etag) { res.writeHead(304, { ...SEC, "Content-Security-Policy": CSP3D, ETag: PAGEV2.etag }); return res.end(); }
@@ -363,10 +341,6 @@ const server = http.createServer(async (req, res) => {
     if (gzOk(req)) { res.writeHead(200, { ...h, "Content-Encoding": "gzip" }); return res.end(req.method === "HEAD" ? undefined : f.gz); }
     res.writeHead(200, h); return res.end(req.method === "HEAD" ? undefined : f.raw);
   }
-  if (url.pathname === "/relief.jpg") {   // Reliefschattierung (swisstopo), lange cachebar
-    if (!RELIEF) { res.writeHead(404, SEC); return res.end(); }
-    res.writeHead(200, { ...SEC, "Content-Type": "image/jpeg", "Content-Length": RELIEF.length, "Cache-Control": "public, max-age=604800" }); return res.end(req.method === "HEAD" ? undefined : RELIEF);
-  }
   if (url.pathname === "/api/ping") return json(req, res, 200, { app: "ZugKarte", version: VERSION });
   if (url.pathname === "/api/zustand") return json(req, res, 200, zustand());
   if (url.pathname === "/api/status") return json(req, res, 200, { version: VERSION, schluessel: !!KEY && !isPlaceholder(KEY), letzteAbfrage: cache ? cache.abgerufen : null, fehler: lastErr ? lastErr.message : null });
@@ -375,7 +349,6 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/fahrplan") {
     let buf = FP.get(url.searchParams.get("d") || "");
     if (buf && url.searchParams.has("f")) buf = fahrplanFenster(url.searchParams.get("d"), buf, +url.searchParams.get("f"));   // nur ein Zeitfenster (neue Website)
-    else if (buf) buf = fahrplanOhneBB(url.searchParams.get("d"), buf);
     if (!buf) return json(req, res, 404, { fehler: "Für dieses Datum gibt es keinen aufbereiteten Fahrplan." });
     const etag = '"' + crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16) + '"';   // neu erzeugte Fahrpläne sofort ausliefern
     if (req.headers["if-none-match"] === etag) { res.writeHead(304, { ...SEC, ETag: etag }); return res.end(); }
