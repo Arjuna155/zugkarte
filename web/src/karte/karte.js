@@ -47,6 +47,7 @@ function karteBauen(stil) {
   const map = K.map = new maplibregl.Map({
     container: "map", style: stil, pixelRatio: Math.min(devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true },   // Kantenglättung (MSAA) für Dachkanten, Masten, Leitplanken – Ziel sind Computer, nicht Handys
       // Handys mit 3× Auflösung: 2× genügt (halb so viele Bildpunkte zu zeichnen)
+    maxTileCacheZoomLevels: istHandy() ? 5 : 8,   // mehr Kacheln im Arbeitsspeicher behalten (Zurückzoomen ohne Nachladen)
     bounds: CH_BOX, fitBoundsOptions: { padding: 20 }, maxBounds: GEBIET, renderWorldCopies: false, pitch: K.mit3d ? 35 : 0, maxPitch: 80,
     attributionControl: { compact: true, customAttribution: "Gelände © <a href='https://mapterhorn.com/attribution'>Mapterhorn</a> · Fahrplan opentransportdata.swiss · Tram/Schiff/Perrons © OpenStreetMap" }
   });

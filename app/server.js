@@ -67,6 +67,7 @@ const CSP3D = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 
 let PAGE3D = null; try { PAGE3D = seite("3d.html"); } catch {}   // 3D-Karte (Prototyp, MapLibre)
 let PAGEV2 = null; try { PAGEV2 = seite("karte.html"); } catch {}   // neue Website aus web/ (Umbau 28.10.2026), vorerst unter /v2
 // Feste Dateien der neuen Website: js/app.<hash>.js und daten/*.<hash>.json – Name ändert sich mit dem Inhalt → lange zwischenspeicherbar
+let SW = null; try { const b = fs.readFileSync(path.join(__dirname, "public", "sw.js")); SW = { raw: b, gz: zlib.gzipSync(b, { level: 9 }) }; } catch {}
 const FEST = {};
 for (const dir of ["js", "daten"]) { try { for (const f of fs.readdirSync(path.join(__dirname, "public", dir))) { const b = fs.readFileSync(path.join(__dirname, "public", dir, f)); FEST["/" + dir + "/" + f] = { raw: b, gz: zlib.gzipSync(b, { level: 9 }), ct: f.endsWith(".js") ? "text/javascript; charset=utf-8" : "application/json; charset=utf-8", immer: /\.[0-9a-f]{10}\./.test(f) }; } } catch {} }
 // Bibliotheken der 3D-Karte (MapLibre GL, selbst ausgeliefert)
@@ -350,6 +351,11 @@ const server = http.createServer(async (req, res) => {
     const f = FEST[url.pathname], h = { ...SEC, "Content-Type": f.ct, "Cache-Control": f.immer ? "public, max-age=31536000, immutable" : "no-cache", Vary: "Accept-Encoding" };
     if (gzOk(req)) { res.writeHead(200, { ...h, "Content-Encoding": "gzip" }); return res.end(req.method === "HEAD" ? undefined : f.gz); }
     res.writeHead(200, h); return res.end(req.method === "HEAD" ? undefined : f.raw);
+  }
+  if (url.pathname === "/sw.js" && SW) {   // Service Worker (Speicher auf dem Gerät), immer frisch prüfen
+    const h = { ...SEC, "Content-Security-Policy": CSP3D, "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/", Vary: "Accept-Encoding" };
+    if (gzOk(req)) { res.writeHead(200, { ...h, "Content-Encoding": "gzip" }); return res.end(req.method === "HEAD" ? undefined : SW.gz); }
+    res.writeHead(200, h); return res.end(req.method === "HEAD" ? undefined : SW.raw);
   }
   if (url.pathname.startsWith("/lib/") && LIB[url.pathname.slice(5)]) {
     const f = LIB[url.pathname.slice(5)], ct = url.pathname.endsWith(".css") ? "text/css; charset=utf-8" : url.pathname.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/plain; charset=utf-8";

@@ -117,6 +117,7 @@ function werk() {
 
 let worker = [], warten = new Map(), nr = 0, rr = 0;
 const kachel = (z, x, y) => new Promise((ok, nein) => { const id = ++nr; warten.set(id, { ok, nein }); worker[rr++ % worker.length].postMessage({ id, z, x, y }); });
+export const BODEN_CACHE = "zk-boden-1", BODEN_V = 3;   // BODEN_V erhöhen, wenn sich die Zeichnung im Worker ändert
 export const BODEN = { an: false, kachel };
 export function bodenProtokoll() {
   if (BODEN.an || typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined" || typeof Worker === "undefined") return BODEN.an;
@@ -126,7 +127,15 @@ export function bodenProtokoll() {
   } catch (e) { console.error(e); return false; }
   BODEN.an = true;
   window.__boden = BODEN;
-  maplibregl.addProtocol("boden", async p => { const m = /boden:\/\/(\d+)\/(\d+)\/(\d+)/.exec(p.url); return { data: await kachel(+m[1], +m[2], +m[3]) }; });
+  maplibregl.addProtocol("boden", async p => {
+    const m = /boden:\/\/(\d+)\/(\d+)\/(\d+)/.exec(p.url), z = +m[1], x = +m[2], y = +m[3];
+    // gerechnete Kacheln auf dem Gerät behalten (Cache Storage, je Monat – die Farben hängen vom Monat ab)
+    const schl = location.origin + "/__boden/" + BODEN_V + "/" + (new Date().getMonth() + 1) + "/" + z + "/" + x + "/" + y + ".png";
+    let c = null; try { c = await caches.open(BODEN_CACHE); const t = await c.match(schl); if (t) return { data: await t.arrayBuffer() }; } catch (e) { c = null; }
+    const buf = await kachel(z, x, y);
+    if (c) { const kopie = buf.slice(0); c.put(schl, new Response(kopie, { headers: { "Content-Type": "image/png", "x-zk-zeit": String(Date.now()) } })).catch(() => { }); }
+    return { data: buf };
+  });
   return true;
 }
 export const BODEN_QUELLE = { type: "raster", tiles: ["boden://{z}/{x}/{y}"], tileSize: 256, minzoom: 11, maxzoom: 16, bounds: [5.8, 45.7, 10.6, 47.9] };
