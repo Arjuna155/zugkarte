@@ -40,6 +40,19 @@ export function karteStarten() {
   try { if (!/boden=aus/.test(location.search)) bodenProtokoll(); } catch (e) { console.error(e); }
   fetch(STIL_URL).then(r => r.ok ? r.json() : Promise.reject()).then(s => karteBauen(landschaftStil(s))).catch(() => karteBauen(STIL_URL));
 }
+// Quellenangaben aller Daten der Karte (Pflicht nach den Nutzungsbedingungen, Stand 07.12.2026):
+// swisstopo und MeteoSchweiz mit Quellenangabe, opentransportdata.swiss und data.sbb.ch mit Adresse, ASTRA mit Quellenangabe,
+// Mapterhorn (Copernicus DEM, swissALTI3D), OpenStreetMap (ODbL). MeteoSchweiz: nicht so, als ob sie die Karte unterstützt.
+const a = (url, text) => "<a href='" + url + "' target='_blank' rel='noopener'>" + text + "</a>";
+const QUELLEN = [
+  "Grundkarte © " + a("https://www.swisstopo.admin.ch", "swisstopo"),
+  "Gelände © " + a("https://mapterhorn.com/attribution", "Mapterhorn") + " (Copernicus DEM, swissALTI3D © swisstopo)",
+  "Fahrplan, Echtzeit, Zugformation: " + a("https://opentransportdata.swiss", "opentransportdata.swiss"),
+  "Sektoren: " + a("https://data.sbb.ch", "data.sbb.ch"),
+  "Wetter: Quelle: " + a("https://www.meteoschweiz.admin.ch", "MeteoSchweiz"),
+  "Verkehr und Baustellen: " + a("https://www.astra.admin.ch", "ASTRA"),
+  "Tram, Schiff, Perrons, Strassenausstattung © " + a("https://www.openstreetmap.org/copyright", "OpenStreetMap-Mitwirkende")
+].join(" · ");
 function karteBauen(stil) {
   maplibregl.setWorkerUrl("lib/maplibre-gl-csp-worker.js?v=" + ((window.ZK_LOCAL && window.ZK_LOCAL.version) || "1"));
   try { K.mit3d = localStorage.getItem("zk3d") !== "aus"; } catch (e) { }
@@ -49,7 +62,7 @@ function karteBauen(stil) {
       // Handys mit 3× Auflösung: 2× genügt (halb so viele Bildpunkte zu zeichnen)
     maxTileCacheZoomLevels: istHandy() ? 5 : 8,   // mehr Kacheln im Arbeitsspeicher behalten (Zurückzoomen ohne Nachladen)
     bounds: CH_BOX, fitBoundsOptions: { padding: 20 }, maxBounds: GEBIET, renderWorldCopies: false, pitch: K.mit3d ? 35 : 0, maxPitch: 80,
-    attributionControl: { compact: true, customAttribution: "Gelände © <a href='https://mapterhorn.com/attribution'>Mapterhorn</a> · Fahrplan opentransportdata.swiss · Tram/Schiff/Perrons © OpenStreetMap" }
+    attributionControl: { compact: true, customAttribution: QUELLEN }
   });
   // Sicherung: Fehler im Landschaftsstil (z. B. neue swisstopo-Version) → bisherige Grundkarte
   if (typeof stil !== "string") { let geladen = false; map.once("load", () => geladen = true);
