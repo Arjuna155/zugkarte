@@ -1,0 +1,49 @@
+# ZugKarte auf dem Mietserver (Hetzner, Ubuntu 24.04)                 Konfiguration Version 6
+#
+# Eingerichtet von deploy/hetzner/einrichten.sh nach /opt/zugkarte. Schlüssel als Textdatei (eine Zeile):
+#   /opt/zugkarte/data/schluessel.txt → Schlüssel von opentransportdata.swiss
+# Nach dem Eintragen ist kein Neustart nötig (die Karte liest den Schlüssel bei jeder Abfrage).
+#
+# Erreichbar: https://3d-swiss.ch (Caddy holt das HTTPS-Zertifikat selbst, www leitet um).
+# Updates: Der Container «zugkarte» holt neue Versionen selbst von GitHub (alle 5 Minuten).
+
+services:
+  zugkarte:
+    image: node:22-alpine
+    container_name: zugkarte
+    hostname: zugkarte
+    restart: unless-stopped
+    working_dir: /data
+    command:
+      - sh
+      - -c
+      - >-
+        wget -qO /data/launcher.neu https://raw.githubusercontent.com/Arjuna155/zugkarte/main/deploy/launcher.js
+        && mv /data/launcher.neu /data/launcher.js;
+        exec node /data/launcher.js
+    environment:
+      - ZK_COMPOSE=6
+      - REPO=Arjuna155/zugkarte
+      - BRANCH=main
+      - CHECK_MINUTES=5
+      - PORT=8080
+      - TZ=Europe/Zurich
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8080:8080"   # nur für Caddy und zum Prüfen auf dem Server selbst, nicht von aussen
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: zugkarte-caddy
+    restart: unless-stopped
+    depends_on:
+      - zugkarte
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/data:/data
+      - ./caddy/config:/config

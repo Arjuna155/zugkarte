@@ -1,0 +1,8 @@
+# ZugKarte: HTTPS für 3d-swiss.ch (Zertifikat holt Caddy selbst bei Let's Encrypt)
+3d-swiss.ch {
+	reverse_proxy zugkarte:8080
+}
+
+www.3d-swiss.ch {
+	redir https://3d-swiss.ch{uri} permanent
+}
