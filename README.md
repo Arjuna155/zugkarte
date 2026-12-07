@@ -18,18 +18,20 @@ GitHub (dieses Repo)  ──►  NAS: Container «zugkarte»  ──►  Tailsca
 
 | Pfad | Inhalt |
 |---|---|
-| `src/template.html` | Quelltext der Karte (HTML, CSS, JavaScript) mit Platzhaltern für die Daten |
+| `web/` | Quelltext der Website: `web/index.html` (Hülle, CSS) und `web/src/` (JavaScript-Module) |
 | `data/` | Netz (Strecken, Bahnhöfe, Gleisgeometrie), Fahrpläne Mo–Fr / Sa / So, Bahnhofsnummern |
-| `tools/build.py` | Baut `app/public/index.html` aus Vorlage und Daten |
+| `tools/build.py` | Baut die Daten für die Seite (`app/public/daten/`, `app/fahrplan_basis.json`) |
+| `tools/web_bauen.mjs` | Baut die Website mit esbuild (`app/public/karte.html`, `app/public/js/`) |
 | `app/server.js` | Webserver für das NAS: liefert die Karte, verarbeitet den Echtzeitfeed SIRI-ET |
-| `app/public/index.html` | Fertig gebaute Karte (wird mitcommittet, das NAS liefert genau diese Datei aus) |
+| `app/public/karte.html`, `app/public/js/` | Fertig gebaute Website (wird mitcommittet) |
+| `app/public/sw.js` | Service Worker: Kacheln und eigene Daten auf dem Gerät |
 | `deploy/launcher.js` | Starter mit Selbst-Update im Container |
 | `deploy/docker-compose.yml` | Konfiguration für UGOS Pro → Docker → Projekt |
 
 ## Änderungen machen
 
-1. `src/template.html` oder `data/` anpassen
-2. `python3 tools/build.py`
+1. `web/` oder `data/` anpassen
+2. `python3 tools/build.py && node tools/web_bauen.mjs` (einmalig vorher `npm install`)
 3. Lokal testen: `PORT=8080 node app/server.js` → http://127.0.0.1:8080 (mit `OTD_API_KEY=...` auch Echtzeit)
 4. Committen und auf `main` pushen – das NAS aktualisiert sich selbst.
 
