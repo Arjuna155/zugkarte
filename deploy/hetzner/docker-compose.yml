@@ -1,4 +1,4 @@
-# ZugKarte auf dem Mietserver (Hetzner, Ubuntu 24.04)                 Konfiguration Version 6
+# ZugKarte auf dem Mietserver (Infomaniak VPS Lite bzw. Hetzner, Ubuntu 24.04)                 Konfiguration Version 6
 #
 # Eingerichtet von deploy/hetzner/einrichten.sh nach /opt/zugkarte. Schlüssel als Textdatei (eine Zeile):
 #   /opt/zugkarte/data/schluessel.txt → Schlüssel von opentransportdata.swiss

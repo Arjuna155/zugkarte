@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# ZugKarte auf einem frischen Hetzner-Server (Ubuntu 24.04) einrichten. Als root ausführen:
-#   curl -fsSL https://raw.githubusercontent.com/Arjuna155/zugkarte/main/deploy/hetzner/einrichten.sh | bash
+# ZugKarte auf einem frischen Mietserver (Ubuntu 24.04, z. B. Infomaniak VPS Lite oder Hetzner) einrichten:
+#   curl -fsSL https://raw.githubusercontent.com/Arjuna155/zugkarte/main/deploy/hetzner/einrichten.sh | sudo bash
 # Kann gefahrlos mehrmals laufen (bestehende Daten und Schlüssel bleiben).
 set -euo pipefail
 ZIEL=/opt/zugkarte
 QUELLE=https://raw.githubusercontent.com/Arjuna155/zugkarte/main/deploy/hetzner
 schritt() { echo; echo "==> $*"; }
 
-[ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen."; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "Bitte mit sudo ausführen."; exit 1; }
 
 schritt "System aktualisieren und Docker installieren"
 export DEBIAN_FRONTEND=noninteractive
@@ -18,6 +18,15 @@ systemctl enable --now docker
 # Sicherheitsupdates automatisch einspielen (Ubuntu-Standard, hier nur sicherstellen)
 dpkg-reconfigure -f noninteractive unattended-upgrades || true
 
+schritt "Auslagerungsspeicher (4 GB Swap) für Spitzen beim Umrechnen"
+if ! swapon --show | grep -q .; then
+  fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  echo "vm.swappiness=10" > /etc/sysctl.d/90-zugkarte.conf && sysctl -q -p /etc/sysctl.d/90-zugkarte.conf
+else
+  echo "Swap ist schon eingerichtet."
+fi
+
 schritt "Firewall: nur SSH, HTTP und HTTPS"
 ufw allow OpenSSH
 ufw allow 80/tcp
@@ -26,7 +35,7 @@ ufw allow 443/udp
 ufw --force enable
 
 schritt "SSH: Anmeldung nur noch mit Schlüssel (falls einer hinterlegt ist)"
-if [ -s /root/.ssh/authorized_keys ]; then
+if ls /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys 2>/dev/null | xargs -r cat 2>/dev/null | grep -q "ssh-"; then
   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > /etc/ssh/sshd_config.d/10-zugkarte.conf
   systemctl reload ssh || systemctl reload sshd || true
   echo "Passwort-Anmeldung abgeschaltet."
