@@ -35,13 +35,22 @@ let KEY = "", KEY_RAW = "", KEY_SRC = "", KEYS = {};
 // Mehrere Schlüssel (opentransportdata gibt je API einen eigenen aus): Zeilen «name = schlüssel» in schluessel.txt.
 // Namen: echtzeit (SIRI-ET), formation, verkehr, baustellen. Eine Zeile ohne Namen gilt für alle Dienste ohne eigenen.
 const DIENST = { echtzeit: "echtzeit", siri: "echtzeit", "siri-et": "echtzeit", verspaetungen: "echtzeit", formation: "formation", zugformation: "formation", verkehr: "verkehr", verkehrszaehler: "verkehr", "traffic-counters": "verkehr", baustellen: "baustellen", verkehrsmeldungen: "baustellen", "traffic-situations": "baustellen" };
+// Name vor dem Schlüssel grosszügig deuten («Echtzeit (SIRI ET)», «Train Formation», «Traffic Counters», …)
+function dienstAus(name) {
+  const n = name.toLowerCase().trim(); if (DIENST[n]) return DIENST[n];
+  if (/baustell|situation|meldung/.test(n)) return "baustellen";
+  if (/formation|zusammensetz/.test(n)) return "formation";
+  if (/counter|z(ä|ae)hler|verkehr/.test(n)) return "verkehr";
+  if (/siri|echtzeit|versp(ä|ae)t|estimated|\bet\b|realtime|real-time/.test(n)) return "echtzeit";
+  return null;
+}
 function loadKey() {
   let fileRaw = ""; try { fileRaw = fs.readFileSync(KEY_FILE, "utf8"); } catch {}
   const envRaw = process.env.OTD_API_KEY || "";
   const k = {}; let ohne = "";
   for (const l of fileRaw.split(/\r?\n/)) {
     const t = l.trim(); if (!t || t.startsWith("#")) continue;
-    const m = /^([a-zäöüA-ZÄÖÜ-]+)\s*[=:]\s*(.+)$/.exec(t), d = m && DIENST[m[1].toLowerCase()];
+    const m = /^([^=:]{1,60}?)\s*[=:]\s*(\S.*)$/.exec(t), d = m && dienstAus(m[1]);
     if (d) { if (!k[d]) k[d] = clean(m[2]); } else if (!ohne) ohne = clean(t);
   }
   KEYS = k;
@@ -56,7 +65,8 @@ function keyInfo() {
   if (!KEY || isPlaceholder(KEY)) return "fehlt – trage ihn in die Datei data/schluessel.txt im Projektordner ein" + (KEY ? " (in OTD_API_KEY steht noch der Platzhalter)" : "");
   const notes = [];
   if (KEY !== KEY_RAW.trim()) notes.push("Anführungszeichen entfernt");
-  if (/\s/.test(KEY)) notes.push("enthält Leerzeichen in der Mitte");
+  if (/\s/.test(KEY)) notes.push("enthält Leerzeichen in der Mitte – steht davor ein Name, den der Server nicht kennt? Erlaubt: echtzeit, formation, verkehr, baustellen");
+  const erk = ["echtzeit", "formation", "verkehr", "baustellen"].filter(d => KEYS[d]); notes.push(erk.length ? "erkannte Namen: " + erk.join(", ") : "keine Namen erkannt");
   if (/^tskey-/.test(KEY)) notes.push("das ist ein Tailscale-Key, nicht der opentransportdata-Schlüssel");
   return "aus " + KEY_SRC + ", " + KEY.length + " Zeichen, endet auf …" + KEY.slice(-4) + (notes.length ? " (" + notes.join(", ") + ")" : "");
 }
