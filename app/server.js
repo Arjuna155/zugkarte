@@ -31,15 +31,26 @@ const SERVE = JSON.stringify({
   AllowFunnel: { "${TS_CERT_DOMAIN}:443": true }
 }, null, 2) + "\n";
 try { if (fs.existsSync(DATA_DIR) && (!fs.existsSync(SERVE_FILE) || fs.readFileSync(SERVE_FILE, "utf8") !== SERVE)) { fs.writeFileSync(SERVE_FILE, SERVE); fs.chmodSync(SERVE_FILE, 0o644); } } catch {}
-let KEY = "", KEY_RAW = "", KEY_SRC = "";
+let KEY = "", KEY_RAW = "", KEY_SRC = "", KEYS = {};
+// Mehrere Schlüssel (opentransportdata gibt je API einen eigenen aus): Zeilen «name = schlüssel» in schluessel.txt.
+// Namen: echtzeit (SIRI-ET), formation, verkehr, baustellen. Eine Zeile ohne Namen gilt für alle Dienste ohne eigenen.
+const DIENST = { echtzeit: "echtzeit", siri: "echtzeit", "siri-et": "echtzeit", verspaetungen: "echtzeit", formation: "formation", zugformation: "formation", verkehr: "verkehr", verkehrszaehler: "verkehr", "traffic-counters": "verkehr", baustellen: "baustellen", verkehrsmeldungen: "baustellen", "traffic-situations": "baustellen" };
 function loadKey() {
   let fileRaw = ""; try { fileRaw = fs.readFileSync(KEY_FILE, "utf8"); } catch {}
   const envRaw = process.env.OTD_API_KEY || "";
-  const fromFile = clean(fileRaw.split(/\r?\n/).find(l => l.trim() && !l.trim().startsWith("#")) || "");
-  if (fromFile && !isPlaceholder(fromFile)) { KEY = fromFile; KEY_RAW = fromFile; KEY_SRC = "Datei schluessel.txt"; }
-  else { KEY = clean(envRaw); KEY_RAW = envRaw; KEY_SRC = "Umgebungsvariable OTD_API_KEY"; }
+  const k = {}; let ohne = "";
+  for (const l of fileRaw.split(/\r?\n/)) {
+    const t = l.trim(); if (!t || t.startsWith("#")) continue;
+    const m = /^([a-zäöüA-ZÄÖÜ-]+)\s*[=:]\s*(.+)$/.exec(t), d = m && DIENST[m[1].toLowerCase()];
+    if (d) { if (!k[d]) k[d] = clean(m[2]); } else if (!ohne) ohne = clean(t);
+  }
+  KEYS = k;
+  const fromFile = k.echtzeit || ohne;
+  if (fromFile && !isPlaceholder(fromFile)) { KEY = fromFile; KEY_RAW = fromFile; KEY_SRC = "Datei schluessel.txt" + (k.echtzeit ? " (echtzeit)" : ""); KEYS.alle = ohne; }
+  else { KEY = clean(envRaw); KEY_RAW = envRaw; KEY_SRC = "Umgebungsvariable OTD_API_KEY"; KEYS.alle = KEY; }
   return KEY;
 }
+function keyFuer(dienst) { loadKey(); const k = KEYS[dienst] || KEYS.alle || ""; return k && !isPlaceholder(k) ? k : ""; }
 loadKey();
 function keyInfo() {
   if (!KEY || isPlaceholder(KEY)) return "fehlt – trage ihn in die Datei data/schluessel.txt im Projektordner ein" + (KEY ? " (in OTD_API_KEY steht noch der Platzhalter)" : "");
@@ -143,10 +154,10 @@ const PE = require("./perrons.js").start({ DATA_DIR, log });
 const AU = require("./ausstattung.js").start({ DATA_DIR, log });
 // Sektortafeln der SBB (Lage der Sektoren je Gleis), siehe sektoren.js
 const SK = require("./sektoren.js").start({ DATA_DIR, log });
-const VK = require("./verkehr.js").start({ DATA_DIR, log, key: () => { loadKey(); return KEY && !isPlaceholder(KEY) ? KEY : ""; } });
+const VK = require("./verkehr.js").start({ DATA_DIR, log, key: () => keyFuer("verkehr") });
 // Baustellen: Verkehrsmeldungen des ASTRA (gleicher Schlüssel) + TMC-Codetabelle, siehe baustellen.js
-const BS = require("./baustellen.js").start({ DATA_DIR, log, key: () => { loadKey(); return KEY && !isPlaceholder(KEY) ? KEY : ""; } });
-const FO = require("./formation.js").start({ DATA_DIR, log, fahrplan: FP, key: () => { loadKey(); return KEY && !isPlaceholder(KEY) ? KEY : ""; } });
+const BS = require("./baustellen.js").start({ DATA_DIR, log, key: () => keyFuer("baustellen") });
+const FO = require("./formation.js").start({ DATA_DIR, log, fahrplan: FP, key: () => keyFuer("formation") });
 
 // ---- Sperrungen (Bahnersatz) ----
 // Bevorzugt aus dem GTFS-Tagesfahrplan (enthält geplante Sperrungen, braucht keine Abfragen);
