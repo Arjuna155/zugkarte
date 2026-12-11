@@ -11,10 +11,12 @@ import { bauStrassen, kachelSchreiben, KACHEL_V } from "./geteilt/strassen.mjs";
 import { bauDaecher, DACH_TAFEL } from "./geteilt/daecher.mjs";
 import { netzeSchreiben, Netz } from "./geteilt/netze.mjs";
 import { baeumeInKachel, artIndex, ZELLE, hash as hashB } from "./geteilt/baeume.mjs";
-import { bauBauwerke, decksNetz, BW_TAFEL } from "./geteilt/bauwerke.mjs";
+import { bauBauwerke, decksNetz, BW_TAFEL, deckIndex } from "./geteilt/bauwerke.mjs";
+import { bauFahrleitung, FL_TAFEL } from "./geteilt/fahrleitung.mjs";
 export const DAECHER_V = 1;   // auch in app/kacheln3d.js
 export const BAEUME_V = 1;    // auch in app/kacheln3d.js und web/src/karte/baeume.js
 export const BAUWERKE_V = 1;  // auch in app/kacheln3d.js und web/src/karte/welt3d.js
+export const FAHRLEITUNG_V = 1;   // auch in app/kacheln3d.js und web/src/karte/fahrleitung.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
@@ -27,6 +29,7 @@ export const ZIEL = path.join(DATA_DIR, "3d", "strassen", "v" + KACHEL_V, String
 const ZIEL_D = path.join(DATA_DIR, "3d", "daecher", "v" + DAECHER_V, String(Z)); fs.mkdirSync(ZIEL_D, { recursive: true });
 const ZIEL_B = path.join(DATA_DIR, "3d", "baeume", "v" + BAEUME_V, String(Z)); fs.mkdirSync(ZIEL_B, { recursive: true });
 const ZIEL_W = path.join(DATA_DIR, "3d", "bauwerke", "v" + BAUWERKE_V, String(Z)); fs.mkdirSync(ZIEL_W, { recursive: true });
+const ZIEL_F = path.join(DATA_DIR, "3d", "fahrleitung", "v" + FAHRLEITUNG_V, String(Z)); fs.mkdirSync(ZIEL_F, { recursive: true });
 const UEBERHOEHUNG = 1.3;   // wie setTerrain in karte.js und app/dem.mjs
 const DEM = demQuelle(DATA_DIR, 48);
 
@@ -196,6 +199,51 @@ async function bauenBauwerke(x, y) {
   return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
 }
 
+// ---- Fahrleitungen einer Kachel (Kartengleise aus 3 × 3 Kacheln, elektrifiziert nach OSM, Brückenhöhen wie /api/3d/bauwerke) ----
+async function bauenFahrleitung(x, y) {
+  const t0 = Date.now(), X0 = x / N, Y0 = y / N, ms = 1 / ERDUMFANG / Math.cos(latAusY(Y0) * Math.PI / 180), S = 1 / N / ms;
+  const lokal = (mx, my) => [(mx - X0) / ms, (my - Y0) / ms];
+  // elektrifizierte OSM-Gleise (Ausstattung Art e, 10-km-Kacheln LV95) im Bereich Kachel ± 1 Kachel
+  const elektro = [], D = ausstattung();
+  if (D) {
+    const ecken = [[-S, -S], [2 * S, -S], [-S, 2 * S], [2 * S, 2 * S]].map(([a, b]) => { const mx = X0 + a * ms, my = Y0 + b * ms; return lvAusWgs(mx * 360 - 180, latAusY(my)); });
+    const kx = ecken.map(e => Math.floor((e[0] - 2480000) / 10000)), ky = ecken.map(e => Math.floor((1300000 - e[1]) / 10000));
+    const lv = (E, N_) => { const [lng, lat] = wgsAusLV(E, N_), [mx, my] = merc(lng, lat); return lokal(mx, my); };
+    for (let a = Math.min(...kx); a <= Math.max(...kx); a++) for (let b = Math.min(...ky); b <= Math.max(...ky); b++) {
+      const d = D.k[a + "_" + b]; if (!d || !d.e) continue;
+      for (const f of d.e) { let E = f[1] / 10, N_ = f[2] / 10; const P = [lv(E, N_)]; for (let i = 3; i + 1 < f.length; i += 2) { E += f[i] / 10; N_ += f[i + 1] / 10; P.push(lv(E, N_)); } elektro.push(P); }
+    }
+  }
+  let netze = [], zahl = { gleise: 0, elektrisch: 0, masten: 0, joche: 0 };
+  if (elektro.length) {
+    const stuecke = []; let gleis = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const tx = x + dx, ty = y + dy, buf = await vektorKachel(tx, ty); if (!buf || !buf.length) continue;
+      for (const L of mvt(buf)) { if (L.name !== "transportation") continue; const E = L.extent;
+        for (const F of L.features) { const p = F.props; if (F.typ !== 2 || !BW_ARTEN.has(p.class)) continue;
+          if (p.class === "rail" || p.class === "transit") gleis++;
+          const sig = p.class + "|" + (p.oneway === 1 ? 1 : 0) + "|" + (p.ramp === 1 ? 1 : 0) + "|" + (p.brunnel || "") + "|" + (p.subclass || "");
+          for (const lin of F.linien) for (const teil of schneiden(lin, E))
+            stuecke.push({ sig, p: { class: p.class, subclass: p.subclass, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel }, pts: teil.pts.map(([px, py]) => lokal((tx + px / E) / N, (ty + py / E) / N)), randA: teil.randA, randB: teil.randB });
+        }
+      }
+    }
+    if (gleis) {
+      const linien = verbinden(stuecke);
+      await DEM.vorbereiten(x - 1, y - 1, x + 1, y + 1);
+      const hoehe = q => DEM.hoeheMerc(X0 + q[0] * ms, Y0 + q[1] * ms);
+      // Brückenhöhen wie in den Bauwerk-Kacheln (gleiche Rechnung, alle Brücken im Bereich)
+      let decks = []; if (linien.some(l => l.p.brunnel === "bridge" && (l.p.class === "rail" || l.p.class === "transit"))) { const it = bauBauwerke({ linien, hoehe, S }); let r; while (!(r = it.next()).done); decks = r.value.decksAlle; }
+      const it = bauFahrleitung({ linien, elektro, hoehe, deck: deckIndex(decks), S }); let r; while (!(r = it.next()).done);
+      netze = r.value.netze; zahl = r.value.zahl;
+    }
+  }
+  const roh = Buffer.from(netzeSchreiben({ v: FAHRLEITUNG_V, z: Z, x, y, S, zahl, tafel: FL_TAFEL.map(c => c.map(v => +v.toFixed(5))), aus: D ? D.zeit : null, ms: Date.now() - t0, zeit: Date.now() }, netze));
+  const gz = zlib.gzipSync(roh, { level: 6 }), f = path.join(ZIEL_F, x + "_" + y + ".bin.gz");
+  fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
+  return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
+}
+
 // Linie auf die Kachelfläche [0, E]² schneiden; Teile mit Kennzeichen, ob ein Ende auf dem Kachelrand liegt
 function schneiden(lin, E) {
   const aussen = q => q[0] < 0 || q[0] > E || q[1] < 0 || q[1] > E, teile = []; let cur = null;
@@ -235,6 +283,6 @@ function verbinden(stuecke) {
 }
 
 parentPort.on("message", async ({ id, art, x, y }) => {
-  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : art === "bauwerke" ? bauenBauwerke : bauen)(x, y)) }); }
+  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : art === "bauwerke" ? bauenBauwerke : art === "fahrleitung" ? bauenFahrleitung : bauen)(x, y)) }); }
   catch (e) { parentPort.postMessage({ id, ok: false, fehler: e.message }); }
 });

@@ -1,6 +1,7 @@
 // ZugKarte – fertige 3D-Kacheln vom Server. Die Seite muss die 3D-Teile nicht mehr selbst aus den Kartenkacheln
 // rechnen (das gab das Ruckeln nach dem Verschieben), sondern holt sie fertig:
 //   GET /api/3d/strassen/14/<x>/<y>   (Pilot 11.12.2026, Format app/geteilt/strassen.mjs, gzip)
+//   GET /api/3d/fahrleitung/14/<x>/<y> (11.12.2026: Masten, Joche, Ausleger, Drähte – nur wo OSM elektrifiziert)
 //   GET /api/3d/bauwerke/14/<x>/<y>   (11.12.2026: Brücken, Tunnelportale, Fahrbahnlinien der Brücken, Format netze.mjs)
 //   GET /api/3d/baeume/14/<x>/<y>     (11.12.2026: Bäume je Rasterzelle mit Art und Geländehöhe, Format netze.mjs)
 //   GET /api/3d/daecher/14/<x>/<y>    (11.12.2026: Dächer, Fenster, Schattenklötze, Format app/geteilt/netze.mjs, gzip)
@@ -27,6 +28,7 @@ const ARTEN = {
   daecher: { v: 1, gebiet: "schweiz", ausstattung: false },
   baeume: { v: 1, gebiet: "schweiz", ausstattung: false },
   bauwerke: { v: 1, gebiet: "schweiz", ausstattung: false },
+  fahrleitung: { v: 1, gebiet: "schweiz", ausstattung: true },
 };
 
 function start({ DATA_DIR, log }) {

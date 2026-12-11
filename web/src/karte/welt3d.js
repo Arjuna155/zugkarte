@@ -48,35 +48,6 @@ function gebaeudeAn(map, g) {
 
 // ---- Brücken und Tunnelportale ----
 // Breite der Fahrbahn wie die Strassenbänder der Grundkarte (STRASSENBREITE); Fusswege, Feldwege usw. werden weggelassen
-// Geometrie-Sammler mit Normale und Farbe (noch von fahrleitung.js benutzt)
-export function Geo() { this.p = []; this.n = []; this.c = []; }
-// Viereck; «nach» = Richtung, in die die Fläche zeigen soll (Normale wird danach gedreht)
-Geo.prototype.quad = function (a, b, c, d, col, nach) {
-  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-  let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n);
-  if (l < 1e-9) { const u2 = [c[0] - b[0], c[1] - b[1], c[2] - b[2]]; n = [u[1] * u2[2] - u[2] * u2[1], u[2] * u2[0] - u[0] * u2[2], u[0] * u2[1] - u[1] * u2[0]]; l = Math.hypot(...n); }   // Ecke a = d (auslaufende Brüstung): andere Ecke nehmen
-  if (l < 1e-9) { n = nach ? [...nach] : [0, 0, 1]; l = Math.hypot(...n) || 1; }
-  n = n.map(x => x / l);
-  if (nach && n[0] * nach[0] + n[1] * nach[1] + n[2] * nach[2] < 0) n = n.map(x => -x);
-  for (const q of [a, b, c, a, c, d]) { this.p.push(...q); this.n.push(...n); this.c.push(...col); }
-};
-Geo.prototype.balken = function (a, b, w, za0, za1, zb0, zb1, colOben, colSeite) {
-  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ex = -dy / L, ey = dx / L, nx = ex * w / 2, ny = ey * w / 2;
-  const A0 = [a[0] + nx, a[1] + ny], A1 = [a[0] - nx, a[1] - ny], B0 = [b[0] + nx, b[1] + ny], B1 = [b[0] - nx, b[1] - ny];
-  const P = (q, z) => [q[0], q[1], z];
-  this.quad(P(A0, za1), P(B0, zb1), P(B1, zb1), P(A1, za1), colOben, [0, 0, 1]);
-  this.quad(P(A0, za0), P(B0, zb0), P(B0, zb1), P(A0, za1), colSeite, [ex, ey, 0]);
-  this.quad(P(A1, za1), P(B1, zb1), P(B1, zb0), P(A1, za0), colSeite, [-ex, -ey, 0]);
-  this.quad(P(A1, za0), P(B1, zb0), P(B0, zb0), P(A0, za0), colSeite, [0, 0, -1]);
-  this.quad(P(A0, za0), P(A1, za0), P(A1, za1), P(A0, za1), colSeite, [-dx / L, -dy / L, 0]);   // Stirnflächen
-  this.quad(P(B0, zb0), P(B1, zb0), P(B1, zb1), P(B0, zb1), colSeite, [dx / L, dy / L, 0]);
-};
-Geo.prototype.streifen = function (P, N, qa, za, qb, zb, col, nach, von = 0, bis = P.length - 1) {
-  const h = (z, i) => typeof z === "function" ? z(i) : z, pt = (i, q, z) => { const v = h(q, i); return [P[i][0] + N[i][0] * v, P[i][1] + N[i][1] * v, P[i][2] + h(z, i)]; };
-  for (let i = von + 1; i <= bis; i++) this.quad(pt(i - 1, qa, za), pt(i, qa, za), pt(i, qb, zb), pt(i - 1, qb, zb), col,
-    nach === "auf" ? [0, 0, 1] : nach === "ab" ? [0, 0, -1] : [N[i][0] * nach, N[i][1] * nach, 0]);
-};
-
 // ---- Brücken und Tunnelportale: seit 11.12.2026 fertig vom Server (/api/3d/bauwerke/14/x/y, gebaut mit
 // app/geteilt/bauwerke.mjs aus 3 × 3 swisstopo-Kacheln und dem Gelände). Hier nur laden, zeigen und die Fahrbahnlinien
 // an decks.js melden (Züge, Autos, Bäume nehmen deren Höhe).

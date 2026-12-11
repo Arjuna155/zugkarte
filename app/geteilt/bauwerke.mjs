@@ -76,7 +76,7 @@ export function* bauBauwerke({ linien, hoehe, S }) {
   const nahBruecke = new Map(); stuecke.forEach((s, i) => { if (s.typ === "bridge") for (const q of [s.xy[0], s.xy[s.xy.length - 1]]) eintragen(nahBruecke, q[0], q[1], [q[0], q[1], s.art, i]); });
   const bruEcht = (q, art, i) => beiPunkt(nahOffen, q, 3, w => w[2] === art) && !beiPunkt(nahBruecke, q, 2, w => w[2] === art && w[3] !== i && !gleichesStueck(stuecke[w[3]], stuecke[i]));
   const fortsetzung = (q, art) => { for (let dx = -1; dx <= 1; dx++)for (let dy = -1; dy <= 1; dy++) { const a = raster.get((Math.floor(q[0] / R) + dx) + "," + (Math.floor(q[1] / R) + dy)); if (a && a.includes(art)) return true; } return false; };
-  const gesehen = new Set(); const G = new Geo("beton", drin), GF = new Geo("flach", drin); let n = 0; const decks = [], brl = [];
+  const gesehen = new Set(); const G = new Geo("beton", drin), GF = new Geo("flach", drin); let n = 0; const decks = [], decksAlle = [], brl = [];
   // Portale: nur die mit Bezugspunkt in der Kachel (ganz gebaut, auch wenn sie über den Rand ragen)
   const GP = new Geo("beton", null); GP.N = G.N;
   for (const [si, s] of stuecke.entries()) { if ((si & 15) === 15) yield;
@@ -135,7 +135,7 @@ export function* bauBauwerke({ linien, hoehe, S }) {
   for (const { s, P, HB, e0, e1, wa, ws, nb } of brl) { yield;
     const M = P.length, N = [], D = [0];
     let innen = false; for (const q of P) if (q[0] > -60 && q[0] < S + 60 && q[1] > -60 && q[1] < S + 60) { innen = true; break; }
-    if (!innen) continue;   // ganz ausserhalb: nichts davon fällt in die Kachel (nur für die Nachbarn mitgerechnet)
+    if (!innen) { decksAlle.push({ bahn: s.art === "rail" || s.art === "transit", w: ws, P: P.slice(e0 ? 1 : 0, e1 ? M - 1 : M) }); continue; }   // ganz ausserhalb: nichts davon fällt in die Kachel
     for (let i = 0; i < M; i++) {   // Normale je Punkt auf Gehrung
       const a = P[Math.max(0, i - 1)], b = P[i], c = P[Math.min(M - 1, i + 1)]; let u1 = [b[0] - a[0], b[1] - a[1]], u2 = [c[0] - b[0], c[1] - b[1]]; const l1 = Math.hypot(u1[0], u1[1]);
       if (i) D.push(D[i - 1] + l1); if (!l1) u1 = u2; if (!Math.hypot(u2[0], u2[1])) u2 = u1;
@@ -181,9 +181,10 @@ export function* bauBauwerke({ linien, hoehe, S }) {
     // Fahrbahnlinie (ohne die Verlängerung ins Land) nur von der Kachel, in der ihre Mitte liegt – sonst doppelt
     const Pd = P.slice(e0 ? 1 : 0, e1 ? M - 1 : M), mitte = Pd[Pd.length >> 1];
     if (mitte && drin(mitte[0], mitte[1])) decks.push({ bahn, w: ws, P: Pd });
+    decksAlle.push({ bahn, w: ws, P: Pd });
     n++;
   }
-  return { beton: G.N, flach: GF.N, decks, zahl: { bauwerke: n, decks: decks.length } };
+  return { beton: G.N, flach: GF.N, decks, decksAlle, zahl: { bauwerke: n, decks: decks.length } };
 }
 // Fahrbahnlinien als Netz (Punkte; Merkmale l = Nummer der Linie, b = Bahn 0/1, w = Plattenbreite in dm)
 export function decksNetz(decks) {
@@ -195,4 +196,21 @@ export function decksAusNetz(D) {   // → [{bahn, w, P: [[x, y, z], …]}] (lok
   const L = []; if (!D) return L;
   for (let i = 0; i < D.nv; i++) { const k = D.mk.l[i]; if (!L[k]) L[k] = { bahn: D.mk.b[i] === 1, w: D.mk.w[i] / 10, P: [] }; L[k].P.push([D.pos[i * 3], D.pos[i * 3 + 1], D.pos[i * 3 + 2]]); }
   return L.filter(Boolean);
+}
+
+// Fahrbahnhöhe an (x, y) aus einer Liste von Fahrbahnlinien (lokal) – wie deckHoehe in web/src/karte/decks.js
+export function deckIndex(decks) {
+  const Z = 40, R = new Map(), key = (a, b) => a + "," + b;
+  decks.forEach((s, si) => { for (let i = 1; i < s.P.length; i++) { const a = s.P[i - 1], b = s.P[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Z));
+    for (let k = 0; k <= n; k++) { const q = key(Math.floor((a[0] + (b[0] - a[0]) * k / n) / Z), Math.floor((a[1] + (b[1] - a[1]) * k / n) / Z)); let L = R.get(q); if (!L) R.set(q, L = []); if (!L.length || L[L.length - 1][0] !== si || L[L.length - 1][1] !== i) L.push([si, i]); } } });
+  return (x, y, bahn, rand = 1.5, richtung) => {
+    if (!decks.length) return null; const cx = Math.floor(x / Z), cy = Math.floor(y / Z); let bd = Infinity, bz = null;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const [si, i] of R.get(key(cx + dx, cy + dy)) || []) { const s = decks[si]; if (bahn != null && s.bahn !== bahn) continue;
+      const a = s.P[i - 1], b = s.P[i], ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey; if (!l2) continue;
+      let t = ((x - a[0]) * ex + (y - a[1]) * ey) / l2; if (t < -.02 || t > 1.02) continue; t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(a[0] + ex * t - x, a[1] + ey * t - y); if (d > s.w / 2 + rand || d >= bd) continue;
+      if (richtung) { const rl = Math.hypot(richtung[0], richtung[1]) || 1; if (Math.abs(ex * richtung[0] + ey * richtung[1]) / (Math.sqrt(l2) * rl) < .75) continue; }
+      bd = d; bz = a[2] + (b[2] - a[2]) * t; }
+    return bz;
+  };
 }
