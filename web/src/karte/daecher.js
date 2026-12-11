@@ -6,7 +6,7 @@
 import { SCHNEE, UEBERGANG } from "./schnee.js";
 import { K } from "./karte.js";
 import { ladeThree, szeneMitLicht, gemeinsamerZeichner } from "./drei.js";
-import { VOR_3D } from "./tageszeit.js";
+import { VOR_3D, TZ } from "./tageszeit.js";
 import { lichtAnmelden, fensterAnteil } from "./lichter.js";
 import { W3 } from "./welt3d.js";
 import { istHandy, neuBau, beiRuhe, an } from "../util.js";
@@ -18,7 +18,7 @@ export { ZD, H_MIN, H_MAX, DACH_ANTEIL, DACH_MIN, DACH_MAX, dachH, FASSADE, huel
 const DAECHER_V = 1;   // = DAECHER_V in app/kacheln3d_werk.mjs (Kachelformat)
 const WEIT = istHandy() ? 1 : 1.5, Z_TAG = 15.6;
 // Fenster: höchstens so viele (nächste Kacheln zuerst) – Tagfenster nur im näheren Umkreis
-const MAX_TAG = istHandy() ? 15000 : 160000, MAX_NACHT = istHandy() ? 30000 : 260000, R_TAG = istHandy() ? 500 : 1000;
+const MAX_TAG = istHandy() ? 5000 : 45000, MAX_NACHT = istHandy() ? 15000 : 120000, R_TAG = istHandy() ? 500 : 1000;   // wie vor dem Umbau (20.11.)
 export const DA = { kacheln: 0, laedt: 0, fehler: 0, tag: 0, nacht: 0, v: 0 };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
 const umkreis = map => { const z = map.getZoom(); return (z >= 17 ? 700 : z >= 16 ? 1100 : 1600) * WEIT; };
@@ -157,11 +157,21 @@ export function daecherStarten() {
       const dx = Math.max(x / KN - c.x, 0, c.x - (x + 1) / KN), dy = Math.max(y / KN - c.y, 0, c.y - (y + 1) / KN), d = Math.hypot(dx, dy) / msC; if (d <= R) L.push({ x, y, d }); }
     L.sort((a, b) => a.d - b.d);
     if (!MAT) { MAT = materialien(); schnee(); }
-    for (const { x, y } of L) kachelHolen(x, y, N.zwang);
+    for (const { x, y } of L) kachelHolen(x, y, () => zeigen());
     aufraeumen(new Set(L.map(e => e.x + "/" + e.y)));
-    const da = []; for (const e of L) { const k = KACHELN.get(e.x + "/" + e.y); if (k && k.st === "da") { k.nah = e.d <= R_TAG; da.push(k); } }
-    ebene.setze(da, map.getZoom() >= Z_TAG); map.triggerRepaint();
+    for (const e of L) { const k = KACHELN.get(e.x + "/" + e.y); if (k && k.st === "da") k.nah = e.d <= R_TAG; }
+    noetig = L; zeigen();
   }, 300, 5, { R: () => umkreis(map) / 2, grenzen: [ZD, Z_TAG, 16, 17] });
+  // Neue Kacheln nicht alle auf einmal zeigen: jede wird beim ersten Zeichnen auf die Grafikkarte geladen (gemessen
+  // 0,12–0,19 s pro Bild, wenn mehrere gleichzeitig kamen). Darum höchstens eine neue Kachel je ~2 Bilder, nächste zuerst.
+  let noetig = [], wartet = false;
+  const zeigen = () => {
+    if (!ebene) return; let neu = 0;
+    const da = []; for (const e of noetig) { const k = KACHELN.get(e.x + "/" + e.y); if (!k || k.st !== "da") continue; if (!k.gezeigt) { if (neu) continue; k.gezeigt = true; neu++; } da.push(k); }
+    // Tagfenster nur bei Tag (nachts leuchten die Nachtfenster, die Tagfenster sind dann ohnehin fast schwarz)
+    ebene.setze(da, map.getZoom() >= Z_TAG && TZ.nacht < .6); map.triggerRepaint();
+    if (noetig.some(e => { const k = KACHELN.get(e.x + "/" + e.y); return k && k.st === "da" && !k.gezeigt; }) && !wartet) { wartet = true; map.once("render", () => setTimeout(() => { wartet = false; zeigen(); }, 30)); }
+  };
   an("schnee", () => { schnee(); map.triggerRepaint(); });
   beiRuhe(map, N.bewegt); map.on("terrain", N.zwang);
   window.__da = DA; N.zwang();
