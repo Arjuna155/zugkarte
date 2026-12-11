@@ -1,4 +1,4 @@
-// Arbeits-Thread: baut 3D-Strassenkacheln (Stufe 14 = swisstopo-Vektorkacheln, ~1,7 km) für die Karte.
+// Arbeits-Thread: baut 3D-Kacheln (Stufe 14 = swisstopo-Vektorkacheln, ~1,7 km) für die Karte: Strassen und Dächer.
 // Eingaben: swisstopo-Vektorkacheln (3 × 3 um die Kachel, Linien an den Kachelgrenzen wieder zusammengesetzt), Gelände
 // (Mapterhorn, wie die Karte es zeichnet, app/dem.mjs), Strassenausstattung aus OSM (DATA_DIR/ausstattung.json).
 // Rechnung: app/geteilt/strassen.mjs (dieselbe wie im Browser). Ausgabe: DATA_DIR/3d/strassen/v<KACHEL_V>/14/x_y.bin.gz
@@ -8,6 +8,9 @@ import zlib from "zlib";
 import { createRequire } from "module";
 import { parentPort, workerData } from "worker_threads";
 import { bauStrassen, kachelSchreiben, KACHEL_V } from "./geteilt/strassen.mjs";
+import { bauDaecher, DACH_TAFEL } from "./geteilt/daecher.mjs";
+import { netzeSchreiben } from "./geteilt/netze.mjs";
+export const DAECHER_V = 1;   // auch in app/kacheln3d.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
@@ -17,6 +20,8 @@ const Z = 14, N = 2 ** Z, EXT_RAND = 90;   // Arbeitsbereich: Kachel + 90 m (Bä
 const TILEJSON = process.env.ZK_TILEJSON || "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json";
 const VT_DIR = path.join(DATA_DIR, "kacheln", String(Z)); fs.mkdirSync(VT_DIR, { recursive: true });
 export const ZIEL = path.join(DATA_DIR, "3d", "strassen", "v" + KACHEL_V, String(Z)); fs.mkdirSync(ZIEL, { recursive: true });
+const ZIEL_D = path.join(DATA_DIR, "3d", "daecher", "v" + DAECHER_V, String(Z)); fs.mkdirSync(ZIEL_D, { recursive: true });
+const UEBERHOEHUNG = 1.3;   // wie setTerrain in karte.js und app/dem.mjs
 const DEM = demQuelle(DATA_DIR, 48);
 
 // ---- swisstopo-Vektorkacheln (zwischengespeichert 60 Tage) ----
@@ -101,6 +106,36 @@ async function bauen(x, y) {
   return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl, ecken: G.nv + GR.nv };
 }
 
+// ---- Dächer, Fenster, Schattenklötze einer Kachel (nur Häuser mit Mitte in der Kachel; die Nachbarn haben den Rest) ----
+const flaecheMvt = r => { let s = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; s += p[0] * q[1] - q[0] * p[1]; } return s; };
+async function bauenDaecher(x, y) {
+  const t0 = Date.now(), X0 = x / N, Y0 = y / N, ms = 1 / ERDUMFANG / Math.cos(latAusY(Y0) * Math.PI / 180), S = 1 / N / ms;
+  const lokal = (mx, my) => [(mx - X0) / ms, (my - Y0) / ms];
+  const buf = await vektorKachel(x, y), gebaeude = [];
+  if (buf && buf.length) for (const L of mvt(buf)) { if (L.name !== "building") continue; const E = L.extent;
+    for (const F of L.features) { if (F.typ !== 3) continue; const p = F.props;
+      // wie MapLibre: nur einfache Polygone (genau ein Aussenring; Aussenringe haben in Kachelkoordinaten positive Fläche)
+      let aussen = null, n = 0; for (const r of F.linien) if (flaecheMvt(r) > 0) { n++; aussen = r; } if (n !== 1 || !aussen) continue;
+      let ring = aussen; if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring = ring.slice(0, -1);
+      let sx = 0, sy = 0; for (const q of ring) { sx += q[0]; sy += q[1]; } const cx = sx / ring.length / E, cy = sy / ring.length / E;
+      if (!(cx >= 0 && cx < 1 && cy >= 0 && cy < 1)) continue;   // Mitte in einer Nachbarkachel → dort
+      const mx = (x + cx) / N, my = (y + cy) / N;
+      gebaeude.push({ ring: ring.map(([px, py]) => lokal((x + px / E) / N, (y + py / E) / N)), H: +(p.render_height ?? p.height ?? 8), H0: +(p.render_min_height ?? p.min_height ?? 0),
+        id: F.id != null ? Math.abs(+F.id || 0) : 0, lng: mx * 360 - 180, lat: latAusY(my) });
+    }
+  }
+  let netze = [], zahl = { haeuser: 0 };
+  if (gebaeude.length) {
+    await DEM.vorbereiten(x - 1, y - 1, x + 1, y + 1);
+    const it = bauDaecher({ gebaeude, hoehe: (qx, qy) => DEM.hoeheMerc(X0 + qx * ms, Y0 + qy * ms), ueberhoehung: UEBERHOEHUNG }); let r; while (!(r = it.next()).done);
+    netze = r.value.netze; zahl = r.value.zahl;
+  }
+  const roh = Buffer.from(netzeSchreiben({ v: DAECHER_V, z: Z, x, y, S, zahl, tafel: DACH_TAFEL.map(c => c.map(v => +v.toFixed(5))), ms: Date.now() - t0, zeit: Date.now() }, netze));
+  const gz = zlib.gzipSync(roh, { level: 6 }), f = path.join(ZIEL_D, x + "_" + y + ".bin.gz");
+  fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
+  return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
+}
+
 // Linie auf die Kachelfläche [0, E]² schneiden; Teile mit Kennzeichen, ob ein Ende auf dem Kachelrand liegt
 function schneiden(lin, E) {
   const aussen = q => q[0] < 0 || q[0] > E || q[1] < 0 || q[1] > E, teile = []; let cur = null;
@@ -139,7 +174,7 @@ function verbinden(stuecke) {
   return aus;
 }
 
-parentPort.on("message", async ({ id, x, y }) => {
-  try { parentPort.postMessage({ id, ok: true, ...(await bauen(x, y)) }); }
+parentPort.on("message", async ({ id, art, x, y }) => {
+  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : bauen)(x, y)) }); }
   catch (e) { parentPort.postMessage({ id, ok: false, fehler: e.message }); }
 });

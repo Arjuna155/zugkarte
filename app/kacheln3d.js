@@ -1,69 +1,90 @@
-// ZugKarte – fertige 3D-Kacheln vom Server (Pilot 11.12.2026: Strassen). Die Seite muss die Strassenbänder nicht mehr
-// selbst aus den Kartenkacheln rechnen (das gab das Ruckeln nach dem Verschieben), sondern holt sie fertig:
-//   GET /api/3d/strassen/14/<x>/<y>   (Binärformat siehe app/geteilt/strassen.mjs, gzip)
-// Gebaut wird bei Bedarf (erste Anfrage) und im Hintergrund nach und nach (zuerst Zürich), in einem Arbeits-Thread
-// (app/kacheln3d_werk.mjs), damit der Server nie blockiert. Fertige Kacheln liegen in DATA_DIR/3d/strassen/v<V>/14/.
-// Neu gebaut wird, wenn die Strassenausstattung (OSM) einen neueren Stand hat als die Kachel.
+// ZugKarte – fertige 3D-Kacheln vom Server. Die Seite muss die 3D-Teile nicht mehr selbst aus den Kartenkacheln
+// rechnen (das gab das Ruckeln nach dem Verschieben), sondern holt sie fertig:
+//   GET /api/3d/strassen/14/<x>/<y>   (Pilot 11.12.2026, Format app/geteilt/strassen.mjs, gzip)
+//   GET /api/3d/daecher/14/<x>/<y>    (11.12.2026: Dächer, Fenster, Schattenklötze, Format app/geteilt/netze.mjs, gzip)
+// Gebaut wird bei Bedarf (erste Anfrage zuerst) und im Hintergrund nach und nach, in einem Arbeits-Thread
+// (app/kacheln3d_werk.mjs), damit der Server nie blockiert. Fertige Kacheln liegen in DATA_DIR/3d/<art>/v<V>/14/.
 "use strict";
-const fs = require("fs"), path = require("path"), zlib = require("zlib"), { Worker } = require("worker_threads");
+const fs = require("fs"), path = require("path"), { Worker } = require("worker_threads");
 
-const Z = 14, KACHEL_V = 3;   // muss zu KACHEL_V in app/geteilt/strassen.mjs passen
-// Schweiz (mit Rand) in Kachelnummern Stufe 14
+const Z = 14;
 const n = 2 ** Z, kx = lng => Math.floor((lng + 180) / 360 * n), ky = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
-const CH = { x0: kx(5.85), x1: kx(10.6), y0: ky(47.9), y1: ky(45.75) };
+// Kacheln, die die Schweiz berühren (aus data/geo.json, Rand ≤ 1 Kachel): {z, zeilen: {y: [[x0, x1], …]}}
+const CH_ZEILEN = require("./geteilt/ch_kacheln14.json").zeilen;
+const inCH = (x, y) => (CH_ZEILEN[y] || []).some(([a, b]) => x >= a && x <= b);
+const chListe = () => { const L = []; for (const [y, R] of Object.entries(CH_ZEILEN)) for (const [a, b] of R) for (let x = a; x <= b; x++) L.push([x, +y]); return L; };
 const ZUERICH = { x0: kx(8.44), x1: kx(8.63), y0: ky(47.43), y1: ky(47.32) };
+// Reihenfolge im Hintergrund: Städte zuerst (nach Abstand zur nächsten), dann der Rest
+const STAEDTE = [[8.54, 47.377], [7.447, 46.948], [7.589, 47.558], [6.143, 46.204], [6.633, 46.52], [8.31, 47.05], [9.376, 47.424], [8.724, 47.5], [8.951, 46.004], [7.246, 47.137], [8.228, 47.39], [7.36, 46.233], [9.532, 46.85], [6.93, 46.99]].map(([lng, lat]) => [kx(lng) + .5, ky(lat) + .5]);
+const naheStadt = (x, y) => Math.min(...STAEDTE.map(([a, b]) => Math.hypot(a - x, b - y)));
+
+// Arten: Version (muss zur Rechnung passen: KACHEL_V in app/geteilt/strassen.mjs, DAECHER_V in app/kacheln3d_werk.mjs),
+// Hintergrund-Gebiet, und ob die Kachel von der Strassenausstattung (OSM) abhängt
+const ARTEN = {
+  strassen: { v: 3, gebiet: "zuerich", ausstattung: true },
+  daecher: { v: 1, gebiet: "schweiz", ausstattung: false },
+};
 
 function start({ DATA_DIR, log }) {
-  const DIR = path.join(DATA_DIR, "3d", "strassen", "v" + KACHEL_V, String(Z));
-  const st = { gebaut: 0, fehler: 0, letzterFehler: null, msSumme: 0, warteschlange: 0, hintergrund: "wartet", bytes: 0 };
+  const DIR = a => path.join(DATA_DIR, "3d", a, "v" + ARTEN[a].v, String(Z));
+  const st = {}; for (const a in ARTEN) st[a] = { gebaut: 0, fehler: 0, letzterFehler: null, msSumme: 0, bytes: 0, hintergrund: "wartet", offen: 0 };
   let werk = null, naechsteId = 1; const offen = new Map(), schlange = [], laeuft = new Map();
   const werkStarten = () => {
     werk = new Worker(path.join(__dirname, "kacheln3d_werk.mjs"), { workerData: { DATA_DIR }, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
     werk.on("message", m => { const o = offen.get(m.id); if (!o) return; offen.delete(m.id); o(m); });
-    werk.on("error", e => { log("3D-Kacheln: Arbeits-Thread:", e.message); st.letzterFehler = e.message; });
+    werk.on("error", e => log("3D-Kacheln: Arbeits-Thread:", e.message));
     werk.on("exit", c => { werk = null; for (const [id, o] of offen) o({ id, ok: false, fehler: "Arbeits-Thread beendet (" + c + ")" }); offen.clear(); });
   };
   // eine Kachel nach der anderen (der Server hat auch noch Fahrplan, Echtzeit … zu tun)
   async function pumpe() {
     if (pumpe.laeuft) return; pumpe.laeuft = true;
     while (schlange.length) {
-      const k = schlange.shift(); st.warteschlange = schlange.length; const [x, y] = k.split("/").map(Number);
+      const k = schlange.shift(), [a, xs, ys] = k.split("/"), x = +xs, y = +ys;
       if (!werk) werkStarten();
-      const id = naechsteId++, r = await new Promise(ok => { offen.set(id, ok); werk.postMessage({ id, x, y }); });
-      const w = laeuft.get(k); laeuft.delete(k);
-      if (r.ok) { st.gebaut++; st.msSumme += r.ms; st.bytes += r.groesse; } else { st.fehler++; st.letzterFehler = k + ": " + r.fehler; log("3D-Kachel", k, r.fehler); }
+      const id = naechsteId++, r = await new Promise(ok => { offen.set(id, ok); werk.postMessage({ id, art: a, x, y }); });
+      const w = laeuft.get(k); laeuft.delete(k); const s = st[a];
+      if (r.ok) { s.gebaut++; s.msSumme += r.ms; s.bytes += r.groesse; } else { s.fehler++; s.letzterFehler = x + "/" + y + ": " + r.fehler; log("3D-Kachel", k, r.fehler); }
       for (const fn of w || []) fn(r.ok);
+      await new Promise(o => setImmediate(o));
     }
     pumpe.laeuft = false;
   }
-  const datei = (x, y) => path.join(DIR, x + "_" + y + ".bin.gz");
+  const datei = (a, x, y) => path.join(DIR(a), x + "_" + y + ".bin.gz");
   const ausZeit = () => { try { return fs.statSync(path.join(DATA_DIR, "ausstattung.json")).mtimeMs; } catch { return 0; } };
-  // fertig und aktuell? (älter als die Ausstattung → neu bauen; die alte Kachel wird bis dahin weiter ausgeliefert)
-  const aktuell = (x, y) => { try { return fs.statSync(datei(x, y)).mtimeMs > ausZeit(); } catch { return false; } };
-  function bestellen(x, y, vorne) {
-    const k = x + "/" + y; return new Promise(ok => {
+  // fertig und aktuell? (Strassen älter als die Ausstattung → neu bauen; die alte Kachel wird bis dahin weiter ausgeliefert)
+  const aktuell = (a, x, y) => { try { const t = fs.statSync(datei(a, x, y)).mtimeMs; return !ARTEN[a].ausstattung || t > ausZeit(); } catch { return false; } };
+  function bestellen(a, x, y, vorne) {
+    const k = a + "/" + x + "/" + y; return new Promise(ok => {
       if (laeuft.has(k)) { laeuft.get(k).push(ok); if (vorne) { const i = schlange.indexOf(k); if (i > 0) { schlange.splice(i, 1); schlange.unshift(k); } } return; }
-      laeuft.set(k, [ok]); vorne ? schlange.unshift(k) : schlange.push(k); st.warteschlange = schlange.length; pumpe();
+      laeuft.set(k, [ok]); vorne ? schlange.unshift(k) : schlange.push(k); pumpe();
     });
   }
-  async function kachel(x, y) {
-    if (x < CH.x0 || x > CH.x1 || y < CH.y0 || y > CH.y1) return null;
-    const f = datei(x, y); let da = false; try { fs.statSync(f); da = true; } catch { }
-    if (da) { if (!aktuell(x, y)) bestellen(x, y, false); return fs.readFileSync(f); }
-    const ok = await Promise.race([bestellen(x, y, true), new Promise(o => setTimeout(() => o(false), 45000))]);
+  async function kachel(a, x, y) {
+    if (!ARTEN[a] || !inCH(x, y)) return null;
+    const f = datei(a, x, y); let da = false; try { fs.statSync(f); da = true; } catch { }
+    if (da) { if (!aktuell(a, x, y)) bestellen(a, x, y, false); return fs.readFileSync(f); }
+    const ok = await Promise.race([bestellen(a, x, y, true), new Promise(o => setTimeout(() => o(false), 45000))]);
     if (!ok) return undefined; try { return fs.readFileSync(f); } catch { return undefined; }
   }
-  // Hintergrund: zuerst Zürich, Mitte zuerst
+  // Hintergrund: Strassen in Zürich (Mitte zuerst), Dächer in der ganzen Schweiz (Städte zuerst). Nur, was fehlt.
   setTimeout(() => {
-    st.hintergrund = "Zürich";
-    const L = []; for (let x = ZUERICH.x0; x <= ZUERICH.x1; x++) for (let y = ZUERICH.y0; y <= ZUERICH.y1; y++) if (!aktuell(x, y)) L.push([x, y]);
-    const cx = (ZUERICH.x0 + ZUERICH.x1) / 2, cy = (ZUERICH.y0 + ZUERICH.y1) / 2; L.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
-    Promise.all(L.map(([x, y]) => bestellen(x, y, false))).then(() => { st.hintergrund = "Zürich fertig"; log("3D-Kacheln: Zürich fertig (" + L.length + " neu)"); });
+    for (const a in ARTEN) {
+      let L;
+      if (ARTEN[a].gebiet === "zuerich") { L = []; for (let x = ZUERICH.x0; x <= ZUERICH.x1; x++) for (let y = ZUERICH.y0; y <= ZUERICH.y1; y++) L.push([x, y]);
+        const cx = (ZUERICH.x0 + ZUERICH.x1) / 2, cy = (ZUERICH.y0 + ZUERICH.y1) / 2; L.sort((p, q) => Math.hypot(p[0] - cx, p[1] - cy) - Math.hypot(q[0] - cx, q[1] - cy)); }
+      else L = chListe().sort((p, q) => naheStadt(p[0] + .5, p[1] + .5) - naheStadt(q[0] + .5, q[1] + .5));
+      L = L.filter(([x, y]) => !aktuell(a, x, y)); const s = st[a]; s.offen = L.length; s.hintergrund = L.length ? (ARTEN[a].gebiet === "zuerich" ? "Zürich" : "Schweiz") + " läuft" : "fertig";
+      Promise.all(L.map(([x, y]) => bestellen(a, x, y, false).then(() => s.offen--))).then(() => { s.hintergrund = "fertig"; log("3D-Kacheln " + a + ": Hintergrund fertig (" + L.length + " neu)"); });
+    }
   }, +(process.env.ZK_3D_START_MS || 5 * 60e3)).unref();
   return {
     kachel,
-    status: () => { let auf = 0; try { auf = fs.readdirSync(DIR).filter(f => f.endsWith(".bin.gz")).length; } catch { }
-      return { version: KACHEL_V, kachelnAufPlatte: auf, gebaut: st.gebaut, fehler: st.fehler, letzterFehler: st.letzterFehler, msJeKachel: st.gebaut ? Math.round(st.msSumme / st.gebaut) : null, kbJeKachel: st.gebaut ? Math.round(st.bytes / st.gebaut / 1024) : null, warteschlange: schlange.length, hintergrund: st.hintergrund }; },
+    status: () => {
+      const o = { warteschlange: schlange.length, kachelnSchweiz: chListe().length };
+      for (const a in ARTEN) { const s = st[a]; let auf = 0; try { auf = fs.readdirSync(DIR(a)).filter(f => f.endsWith(".bin.gz")).length; } catch { }
+        o[a] = { version: ARTEN[a].v, kachelnAufPlatte: auf, gebaut: s.gebaut, fehler: s.fehler, letzterFehler: s.letzterFehler, msJeKachel: s.gebaut ? Math.round(s.msSumme / s.gebaut) : null, kbJeKachel: s.gebaut ? Math.round(s.bytes / s.gebaut / 1024) : null, hintergrund: s.hintergrund, nochOffen: s.offen }; }
+      return o;
+    },
   };
 }
-module.exports = { start, KACHEL_V };
+module.exports = { start, ARTEN };

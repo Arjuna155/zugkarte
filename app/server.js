@@ -162,7 +162,7 @@ const WE = require("./wetter.js").start({ DATA_DIR, log });
 // Strassenverkehr: Verkehrszähler in Echtzeit (gleicher Schlüssel), siehe verkehr.js
 const PE = require("./perrons.js").start({ DATA_DIR, log });
 const AU = require("./ausstattung.js").start({ DATA_DIR, log });
-const K3 = require("./kacheln3d.js").start({ DATA_DIR, log });   // fertige 3D-Strassenkacheln (Pilot 11.12.2026)
+const K3 = require("./kacheln3d.js").start({ DATA_DIR, log });   // fertige 3D-Kacheln: Strassen, Dächer (11.12.2026)
 // Sektortafeln der SBB (Lage der Sektoren je Gleis), siehe sektoren.js
 const SK = require("./sektoren.js").start({ DATA_DIR, log });
 const VK = require("./verkehr.js").start({ DATA_DIR, log, key: () => keyFuer("verkehr") });
@@ -322,7 +322,7 @@ function zustand() {
   neu("Baustellen Autobahn", () => { const s = BS.status(); if (s.http === 403 || gesperrt(s.fehler)) return { s: "aus", t: "Schlüssel nicht freigeschaltet (Traffic Situations)" }; if (!s.stand) return { s: "warn", t: s.fehler || "noch keine Daten" }; return { s: s.fehler ? "warn" : "ok", t: s.fehler || s.baustellenJetzt + " Baustellen jetzt" }; });
   neu("Wetter", () => { const s = WE.status(); return { s: s.fehler ? "warn" : s.mitWerten ? "ok" : "aus", t: s.fehler || s.mitWerten + " Stationen" }; });
   neu("Perrons (OSM)", () => { const s = PE.status(); return { s: s.perrons ? (s.fehler ? "warn" : "ok") : "aus", t: s.perrons ? s.perrons + " Perrons · Stand " + d(s.stand) : (s.fehler || (s.laeuft ? "wird geladen" : "noch nicht geladen")) }; });
-  neu("3D-Strassen (Server)", () => { const s = K3.status(); if (s.fehler && !s.gebaut) return { s: "warn", t: s.letzterFehler || "Fehler" }; return { s: s.kachelnAufPlatte ? "ok" : "warn", t: s.kachelnAufPlatte + " Kacheln fertig" + (s.warteschlange ? ", " + s.warteschlange + " in Arbeit" : "") + (s.msJeKachel ? " · " + s.msJeKachel + " ms/Kachel" : "") }; });
+  for (const [a, name] of [["strassen", "3D-Strassen (Server)"], ["daecher", "3D-Dächer (Server)"]]) neu(name, () => { const s = K3.status()[a]; if (s.fehler && !s.gebaut) return { s: "warn", t: s.letzterFehler || "Fehler" }; return { s: s.kachelnAufPlatte ? "ok" : "warn", t: s.kachelnAufPlatte + " Kacheln fertig" + (s.nochOffen ? ", " + s.nochOffen + " offen" : "") + (s.msJeKachel ? " · " + s.msJeKachel + " ms/Kachel" : "") }; });
   neu("Strassenausstattung (OSM)", () => { const s = AU.status(); if (s.laeuft) return { s: "warn", t: "wird geladen (" + (s.schritt || "") + ")" }; if (!s.anzahl) return { s: "aus", t: s.fehler || "noch nicht geladen" }; const a = s.anzahl; return { s: s.fehlendeGebiete ? "warn" : "ok", t: a.l + " Lampen, " + a.s + " Fussgängerstreifen, " + (a.t + a.g) + " Trottoirs, " + (a.e || 0) + " elektrische Gleise · Stand " + d(s.stand) }; });
   neu("Sektoren (SBB)", () => { const s = SK.status(); return { s: s.tafeln ? "ok" : (s.fehler ? "warn" : "aus"), t: s.tafeln ? s.bahnhoefe + " Bahnhöfe" : (s.fehler || "noch nicht geladen") }; });
   neu("Tunnel und Brücken", () => { const s = BW.status(); return { s: s.bereit ? "ok" : s.laeuft ? "warn" : "aus", t: s.bereit ? "bereit" : s.laeuft ? "wird berechnet" : "noch nicht berechnet" }; });
@@ -414,8 +414,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/wetter/status") return json(req, res, 200, WE.status());
   if (url.pathname === "/api/verkehr") { const gz = VK.gz(); if (!gz) return json(req, res, 404, { fehler: "Noch keine Verkehrsdaten" }); return json(req, res, 200, gzOk(req) ? null : JSON.parse(zlib.gunzipSync(gz)), gz); }
   if (url.pathname === "/api/3d/status") return json(req, res, 200, K3.status());
-  { const m = /^\/api\/3d\/strassen\/14\/(\d{1,5})\/(\d{1,5})$/.exec(url.pathname);   // fertige 3D-Strassenkachel (Binär, gzip)
-    if (m) { const b = await K3.kachel(+m[1], +m[2]);
+  { const m = /^\/api\/3d\/(strassen|daecher)\/14\/(\d{1,5})\/(\d{1,5})$/.exec(url.pathname);   // fertige 3D-Kachel (Binär, gzip)
+    if (m) { const b = await K3.kachel(m[1], +m[2], +m[3]);
       if (b === null) return json(req, res, 404, { fehler: "ausserhalb der Schweiz" });
       if (b === undefined) return json(req, res, 503, { fehler: "Kachel wird noch gebaut" });
       const h = { ...SEC, "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=3600", Vary: "Accept-Encoding" };

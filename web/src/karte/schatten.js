@@ -9,7 +9,7 @@
 import { K } from "./karte.js";
 import { ladeThree, gemeinsamerZeichner, LICHT, SCHATTEN } from "./drei.js";
 import { VOR_3D, TZ } from "./tageszeit.js";
-import { hausDaten } from "./daecher.js";
+import { schattenHaeuser } from "./daecher.js";
 import { ebene } from "../ui/ebenen.js";
 import { beiRuhe, istHandy } from "../util.js";
 
@@ -60,17 +60,8 @@ void main(){
       return true;
     },
     // Häuser als Klötze für die Schattenkarte (Grundriss × Höhe), neu wenn daecher.js neu gebaut hat
-    haeuserBauen() {
-      const D = hausDaten(); if (!D.liste || !D.fertig || D.v === this.hv) return; this.hv = D.v;
-      if (this.haeuser) { this.hSzene.remove(this.haeuser); this.haeuser.geometry.dispose(); this.haeuser = null; }
-      const p = []; for (const b of D.liste) { if (!b.P || isNaN(b.z)) continue; const z0 = b.z - 1 + (b.H0 || 0), z1 = b.z + b.H, P = b.P.map(q => [q[0] + b.x, q[1] + b.y]);   // Grundriss relativ zur Hausmitte
-        for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length]; p.push(a[0], a[1], z0, c[0], c[1], z0, c[0], c[1], z1, a[0], a[1], z0, c[0], c[1], z1, a[0], a[1], z1); }
-        for (let i = 1; i + 1 < P.length; i++) p.push(P[0][0], P[0][1], z1, P[i][0], P[i][1], z1, P[i + 1][0], P[i + 1][1], z1); }   // Deckel (fächerförmig, reicht für die Tiefe)
-      if (!p.length) return;
-      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-      this.haeuser = new THREE.Mesh(g, this.tiefe); this.haeuser.frustumCulled = false; this.hSzene.add(this.haeuser);
-      this.hAnker = D.anker; this.hMs = D.ams;
-    },
+    // Häuser als Klötze für die Schattenkarte: fertig vom Server (daecher.js, je Kachel ein Netz relativ zum Anker)
+    haeuserBauen() { const D = schattenHaeuser(); this.haeuser = D.szene && D.anker ? D : null; },
     render(gl, args) {
       const map = K.map; if (!SCHATTEN.an || !this.boden || !this.o || map.getZoom() < Z_AB - .2 || !map.getTerrain()) return;
       const nacht = TZ.nacht || 0, grau = K.himmelGrau ? 1 : 0, st = .48 * (1 - Math.min(1, nacht * 1.6)) * (1 - .75 * grau); if (st < .02) return;
@@ -95,7 +86,7 @@ void main(){
       }
       for (const x of versteckt) x.visible = true;
       this.haeuserBauen();
-      if (this.haeuser) { const hl = new THREE.Matrix4().makeTranslation(this.hAnker.x, this.hAnker.y, 0).scale(new THREE.Vector3(this.hMs, this.hMs, this.hMs)); this.lcam.projectionMatrix.multiplyMatrices(this.lvp, hl); R.render(this.hSzene, this.lcam); }
+      if (this.haeuser) { const D = this.haeuser, hl = new THREE.Matrix4().makeTranslation(D.anker.x, D.anker.y, 0).scale(new THREE.Vector3(D.ams, D.ams, D.ams)); this.lcam.projectionMatrix.multiplyMatrices(this.lvp, hl); D.szene.overrideMaterial = this.tiefe; R.render(D.szene, this.lcam); D.szene.overrideMaterial = null; }
       R.setRenderTarget(null); R.setClearColor(0x000000, 0); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); R.resetState();   // Bildgrösse von MapLibre, nicht die beim Anlegen des Zeichners
       }
       // 2. Empfänger

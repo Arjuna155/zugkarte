@@ -9,7 +9,7 @@ import { ebene } from "../ui/ebenen.js";
 import { beiRuhe, melde } from "../util.js";
 
 export const SCHNEE = { linie: 99999, v: 0, an: true, lo: 0, hi: 0 };
-const UEBERGANG = 260;   // m vom ersten Fleck bis geschlossene Decke
+export const UEBERGANG = 260;   // m vom ersten Fleck bis geschlossene Decke
 // 0 (kein Schnee) … 1 (geschlossene Decke) für eine Höhe in m ü. M.; h = fester Zufall 0–1 für Flecken im Übergang
 export function schneeAnteil(m, h = .5) {
   if (!SCHNEE.an) return 0; const u = (m - SCHNEE.linie + UEBERGANG * .5) / UEBERGANG + (h - .5) * .5;

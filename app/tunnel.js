@@ -24,9 +24,10 @@ function mvt(buf) {
       else if (f2 === 3) L.keys.push(buf.toString("utf8", p, e2));
       else if (f2 === 4) { let v = null; lies(e2, (f3, w3, x) => { if (f3 === 1) v = buf.toString("utf8", p, x); else if (w3 === 0) v = f3 === 6 ? zz(x) : f3 === 7 ? !!x : x; else v = x; }); L.values.push(v); }
       else if (f2 === 2) {
-        const F = { tags: [], typ: 0, geo: [] };
+        const F = { id: null, tags: [], typ: 0, geo: [] };
         lies(e2, (f3, w3, x) => {
-          if (f3 === 3 && w3 === 0) F.typ = x;
+          if (f3 === 1 && w3 === 0) F.id = x;
+          else if (f3 === 3 && w3 === 0) F.typ = x;
           else if (f3 === 2) while (p < x) F.tags.push(varint());
           else if (f3 === 4) while (p < x) F.geo.push(varint());
         });
