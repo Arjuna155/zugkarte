@@ -11,8 +11,10 @@ import { bauStrassen, kachelSchreiben, KACHEL_V } from "./geteilt/strassen.mjs";
 import { bauDaecher, DACH_TAFEL } from "./geteilt/daecher.mjs";
 import { netzeSchreiben, Netz } from "./geteilt/netze.mjs";
 import { baeumeInKachel, artIndex, ZELLE, hash as hashB } from "./geteilt/baeume.mjs";
+import { bauBauwerke, decksNetz, BW_TAFEL } from "./geteilt/bauwerke.mjs";
 export const DAECHER_V = 1;   // auch in app/kacheln3d.js
 export const BAEUME_V = 1;    // auch in app/kacheln3d.js und web/src/karte/baeume.js
+export const BAUWERKE_V = 1;  // auch in app/kacheln3d.js und web/src/karte/welt3d.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
@@ -24,6 +26,7 @@ const VT_DIR = path.join(DATA_DIR, "kacheln", String(Z)); fs.mkdirSync(VT_DIR, {
 export const ZIEL = path.join(DATA_DIR, "3d", "strassen", "v" + KACHEL_V, String(Z)); fs.mkdirSync(ZIEL, { recursive: true });
 const ZIEL_D = path.join(DATA_DIR, "3d", "daecher", "v" + DAECHER_V, String(Z)); fs.mkdirSync(ZIEL_D, { recursive: true });
 const ZIEL_B = path.join(DATA_DIR, "3d", "baeume", "v" + BAEUME_V, String(Z)); fs.mkdirSync(ZIEL_B, { recursive: true });
+const ZIEL_W = path.join(DATA_DIR, "3d", "bauwerke", "v" + BAUWERKE_V, String(Z)); fs.mkdirSync(ZIEL_W, { recursive: true });
 const UEBERHOEHUNG = 1.3;   // wie setTerrain in karte.js und app/dem.mjs
 const DEM = demQuelle(DATA_DIR, 48);
 
@@ -163,6 +166,36 @@ async function bauenBaeume(x, y) {
   return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl: { baeume: B.length } };
 }
 
+// ---- Brücken und Tunnelportale einer Kachel (Linien aus 3 × 3 Kacheln, über die Grenzen verbunden = ganze Brücken) ----
+const BW_ARTEN = new Set(["rail", "transit", "minor", "primary", "secondary", "tertiary", "motorway", "trunk"]);
+async function bauenBauwerke(x, y) {
+  const t0 = Date.now(), X0 = x / N, Y0 = y / N, ms = 1 / ERDUMFANG / Math.cos(latAusY(Y0) * Math.PI / 180), S = 1 / N / ms;
+  const lokal = (mx, my) => [(mx - X0) / ms, (my - Y0) / ms];
+  const stuecke = []; let bruecken = 0;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const tx = x + dx, ty = y + dy, buf = await vektorKachel(tx, ty); if (!buf || !buf.length) continue;
+    for (const L of mvt(buf)) { if (L.name !== "transportation") continue; const E = L.extent;
+      for (const F of L.features) { const p = F.props; if (F.typ !== 2 || !BW_ARTEN.has(p.class)) continue;
+        if (p.brunnel === "bridge" || p.brunnel === "tunnel") bruecken++;
+        const sig = p.class + "|" + (p.oneway === 1 ? 1 : 0) + "|" + (p.ramp === 1 ? 1 : 0) + "|" + (p.brunnel || "");
+        for (const lin of F.linien) for (const teil of schneiden(lin, E))
+          stuecke.push({ sig, p: { class: p.class, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel }, pts: teil.pts.map(([px, py]) => lokal((tx + px / E) / N, (ty + py / E) / N)), randA: teil.randA, randB: teil.randB });
+      }
+    }
+  }
+  let netze = [], zahl = { bauwerke: 0, decks: 0 };
+  if (bruecken) {
+    const linien = verbinden(stuecke);
+    await DEM.vorbereiten(x - 1, y - 1, x + 1, y + 1);
+    const it = bauBauwerke({ linien, hoehe: q => DEM.hoeheMerc(X0 + q[0] * ms, Y0 + q[1] * ms), S }); let r; while (!(r = it.next()).done);
+    netze = [r.value.beton, r.value.flach, decksNetz(r.value.decks)]; zahl = r.value.zahl;
+  }
+  const roh = Buffer.from(netzeSchreiben({ v: BAUWERKE_V, z: Z, x, y, S, zahl, tafel: BW_TAFEL.map(c => c.map(v => +v.toFixed(5))), ms: Date.now() - t0, zeit: Date.now() }, netze));
+  const gz = zlib.gzipSync(roh, { level: 6 }), f = path.join(ZIEL_W, x + "_" + y + ".bin.gz");
+  fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
+  return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
+}
+
 // Linie auf die Kachelfläche [0, E]² schneiden; Teile mit Kennzeichen, ob ein Ende auf dem Kachelrand liegt
 function schneiden(lin, E) {
   const aussen = q => q[0] < 0 || q[0] > E || q[1] < 0 || q[1] > E, teile = []; let cur = null;
@@ -202,6 +235,6 @@ function verbinden(stuecke) {
 }
 
 parentPort.on("message", async ({ id, art, x, y }) => {
-  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : bauen)(x, y)) }); }
+  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : art === "bauwerke" ? bauenBauwerke : bauen)(x, y)) }); }
   catch (e) { parentPort.postMessage({ id, ok: false, fehler: e.message }); }
 });
