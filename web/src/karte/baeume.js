@@ -125,9 +125,14 @@ function schicht() {
       const map = K.map;
       if (!BA.an || !BA.liste || map.getZoom() < ZB - .3) return;
       const neu = hoehen();
-      if (neu || this.v !== version || this.f !== BA.fertig || this.dv !== DECK.v || this.sv !== SCHNEE.v) {
-        this.v = version; this.f = BA.fertig; this.dv = DECK.v; this.sv = SCHNEE.v; const exS = hEx || 1; const n = [0, 0, 0, 0]; let ns = 0;
-        for (let i = 0; i < BA.fertig; i++) {
+      // Ganz neu schreiben nur, wenn sich Liste, Brücken oder Schnee geändert haben. Kommen nur weitere fertige Höhen dazu
+      // (hoehen() rechnet in Portionen), werden nur die neuen Bäume angehängt und nur dieser Teil hochgeladen – vorher wurde
+      // in jedem Bild die ganze Liste neu geschrieben und hochgeladen (gemessen bis 120 ms pro Bild nach dem Verschieben).
+      const ganz = this.v !== version || this.dv !== DECK.v || this.sv !== SCHNEE.v || !this.n || BA.fertig < this.f;
+      if (ganz || this.f !== BA.fertig) {
+        if (ganz) { this.v = version; this.dv = DECK.v; this.sv = SCHNEE.v; this.f = 0; this.n = [0, 0, 0, 0]; this.ns = 0; }
+        const exS = hEx || 1, n = this.n, n0 = n.slice(), ns0 = this.ns; let ns = this.ns;
+        for (let i = this.f; i < BA.fertig; i++) {
           const b = BA.liste[i]; if (isNaN(b.z)) continue;
           const busch = b.typ === "busch", obst = b.typ === "obst";
           const H = busch ? 2.5 + 2.5 * b.r : obst ? 6 + 3 * b.r : b.nadel ? 18 + 14 * b.r : 14 + 10 * b.r, W = busch ? H * 1.3 : obst ? H * 1.1 : b.nadel ? H * .55 : H * .8;
@@ -139,7 +144,11 @@ function schicht() {
           const t = .82 + .3 * ((b.r * 7.3) % 1); this.C.setRGB(t * (obst ? 1.05 : 1), t * (busch ? 1.05 : 1), t * .95);
           ziel.setColorAt(k, this.C); ziel.geometry.attributes.schnee.array[k] = schneeAnteil(b.z / exS, (b.r * 13.7) % 1) * (b.nadel ? .8 : .9);   // verschneit (Nadelbäume bleiben dunkler)
         }
-        this.alle.forEach((x, i) => x.count = n[i]); this.schatten.count = ns; this.schatten.instanceMatrix.needsUpdate = true; for (const x of this.alle) { x.instanceMatrix.needsUpdate = true; x.instanceColor.needsUpdate = true; x.geometry.attributes.schnee.needsUpdate = true; }
+        this.f = BA.fertig; this.ns = ns;
+        // nur den neuen Teil hochladen (beim ganzen Neuschreiben alles)
+        const teil = (attr, von, bis, k) => { attr.needsUpdate = true; attr.updateRange.offset = ganz ? 0 : von * k; attr.updateRange.count = ganz ? -1 : Math.max(0, bis - von) * k; };
+        this.alle.forEach((x, i) => { x.count = n[i]; teil(x.instanceMatrix, n0[i], n[i], 16); if (x.instanceColor) teil(x.instanceColor, n0[i], n[i], 3); teil(x.geometry.attributes.schnee, n0[i], n[i], 1); });
+        this.schatten.count = ns; teil(this.schatten.instanceMatrix, ns0, ns, 16);
       }
       const mm = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), lm = new THREE.Matrix4().makeTranslation(anker.x, anker.y, 0).scale(new THREE.Vector3(ams, ams, ams));
       schattenWerfer(this.szene, lm); this.cam.projectionMatrix = mm.multiply(lm); this.r.resetState(); this.r.render(this.szene, this.cam);
