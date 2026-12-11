@@ -74,7 +74,9 @@ function karteBauen(stil) {
   // 250 ms nach dem Loslassen wieder scharf (Leistung 21.11.). Kamera folgen (folgen.js) bewegt ohne Hand → bleibt scharf.
   const PR = Math.min(devicePixelRatio || 1, 2); let prTimer = 0, prTief = false;
   if (PR > 1.05) {
-    map.on("movestart", e => { if (!e || !e.originalEvent) return; clearTimeout(prTimer); if (!prTief) { prTief = true; map.setPixelRatio(1); } });
+    // Achtung: setPixelRatio → resize() ruft map.stop(), wenn map._moving falsch ist (beim Ziehen von Hand der Fall) – das brach
+    // das Ziehen nach wenigen Bildpunkten ab (Arjuna 11.12.: «kann nur kurz verschieben, dann neu ansetzen»). Darum _moving kurz setzen.
+    map.on("movestart", e => { if (!e || !e.originalEvent) return; clearTimeout(prTimer); if (!prTief) { prTief = true; const m = map._moving; map._moving = true; try { map.setPixelRatio(1); } finally { map._moving = m; } } });
     map.on("moveend", () => { if (!prTief) return; clearTimeout(prTimer); prTimer = setTimeout(() => { if (map.isMoving()) return; prTief = false; map.setPixelRatio(PR); }, 250); });
   }
   // MapLibre 5.6 friert mit Gelände bei easeTo/flyTo/fitBounds (auch Knöpfe +/−) die Höhe der Bildmitte ein und gibt sie
