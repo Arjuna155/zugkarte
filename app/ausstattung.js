@@ -5,6 +5,10 @@
 //   g  eigene Trottoir-Linien (footway=sidewalk)
 //   b  Leitplanken (barrier=guard_rail → 1) und Betonelemente (barrier=jersey_barrier → 2)
 //   e  elektrifizierte Gleise (railway=rail|light_rail|narrow_gauge|tram|subway mit electrified=contact_line|yes) für die Fahrleitungen
+//   f  Flächen in Städten (seit 11.12.2026) als geschlossene Ringe: 1 Platz/Fussgängerfläche (highway=pedestrian|footway mit
+//      area=yes, area:highway=pedestrian|footway, place=square, auch Multipolygone), 2 Verkehrsinsel (area:highway=traffic_island,
+//      traffic_calming=island als Fläche), 3 Kreiselinsel (junction=roundabout: Ring aus den Stücken zusammengesetzt und um die
+//      halbe Fahrbahnbreite zur Mitte hin verkleinert)
 // Einmal pro Monat über die Overpass-API (ganze Schweiz, je Art eine Abfrage, nacheinander), gespeichert in
 // DATA_DIR/ausstattung.json, ausgeliefert je 10-km-Kachel wie die Perrons (/api/ausstattung?k=x_y,…).
 // Koordinaten LV95 in dm; Linien als [Art, E0, N0, dE, dN, …]. OSM-Daten © OpenStreetMap-Mitwirkende (ODbL).
@@ -21,7 +25,10 @@ const ABFRAGEN = {
   g: b => `way["footway"="sidewalk"](${b});out skel geom qt;`,
   b: b => `way["barrier"~"^(guard_rail|jersey_barrier)$"](${b});out geom qt;`,
   e: b => `way["railway"~"^(rail|light_rail|narrow_gauge|tram|subway)$"]["electrified"~"contact_line|yes"](${b});out skel geom qt;`,
+  f: b => `(way["highway"~"^(pedestrian|footway)$"]["area"="yes"](${b});way["area:highway"~"^(pedestrian|footway|traffic_island)$"](${b});way["place"="square"](${b});way["traffic_calming"="island"]["area"="yes"](${b});way["junction"~"^(roundabout|circular)$"](${b});rel["type"="multipolygon"]["highway"="pedestrian"](${b});rel["type"="multipolygon"]["place"="square"](${b}););out tags geom qt;`,
 };
+// Fahrbahnbreite je Strassenklasse in m (wie STRASSENBREITE in app/geteilt/strassen.mjs, nur grob) – für die Kreiselinsel
+const BREITE_KREISEL = { motorway_link: 6.5, trunk_link: 6.5, primary: 8, primary_link: 6.5, secondary: 7, secondary_link: 6, tertiary: 6.5, tertiary_link: 6, residential: 5.5, unclassified: 5.5, service: 4 };
 const GEBIETE = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) { const w = 5.9 + i * .93, s = 45.8 + j * .52; GEBIETE.push([s, w, s + .52, w + .93].map(v => +v.toFixed(3)).join(",")); }
 const ALTER = 30 * 86400e3, PAUSE = +(process.env.ZK_AUSSTATTUNG_PAUSE_MS || 8000);
 
@@ -30,6 +37,21 @@ function lv95(lat, lon) {   // WGS84 → LV95 (Näherung swisstopo)
   return [2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3, 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3];
 }
 const kachel = (E, N) => Math.floor((E - 2480000) / 10000) + "_" + Math.floor((1300000 - N) / 10000);
+
+// Linienstücke (je [[E, N], …] in dm) zu geschlossenen Ringen verbinden (Enden ≤ 1 m auseinander)
+function ringe(stuecke) {
+  const offen = stuecke.map(p => p.slice()), fertig = [], nah = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 10;
+  while (offen.length) {
+    let r = offen.pop(), weiter = true;
+    while (!nah(r[0], r[r.length - 1]) && weiter) { weiter = false;
+      for (let i = 0; i < offen.length; i++) { const q = offen[i], e = r[r.length - 1];
+        if (nah(q[0], e)) { r = r.concat(q.slice(1)); } else if (nah(q[q.length - 1], e)) { r = r.concat(q.slice(0, -1).reverse()); } else continue;
+        offen.splice(i, 1); weiter = true; break; } }
+    if (r.length >= 4 && nah(r[0], r[r.length - 1])) fertig.push(r);
+  }
+  return fertig;
+}
+const flaeche = r => { let a = 0; for (let i = 0; i + 1 < r.length; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return a / 200; };   // m² (dm → /100, /2)
 
 // markierter Fussgängerstreifen? (in der Schweiz gelb; unmarkierte Querungen nicht)
 function markiert(t) {
@@ -49,7 +71,32 @@ function seite(t) {
 
 // eine Overpass-Antwort einer Art → in die Kacheln K einsortieren; gibt die Anzahl zurück
 function einsortieren(art, j, K, ids) {
-  const neu = k => { const v = K[k] || (K[k] = { l: [], s: [], t: [], g: [], b: [], e: [] }); if (!v.e) v.e = []; return v; }; let n = 0;
+  const neu = k => { const v = K[k] || (K[k] = { l: [], s: [], t: [], g: [], b: [], e: [], f: [] }); if (!v.e) v.e = []; if (!v.f) v.f = []; return v; }; let n = 0;
+  const ablegen = (code, pts) => { const flach = [code, pts[0][0], pts[0][1]]; for (let i = 1; i < pts.length; i++) flach.push(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    for (const k of new Set(pts.map(([E, N]) => kachel(E / 10, N / 10)))) neu(k)[art].push(flach); n++; };
+  const geo = g => (g || []).filter(q => q && q.lat != null).map(q => lv95(q.lat, q.lon).map(v => Math.round(v * 10)));
+  if (art === "f") {   // Flächen in Städten: Ringe
+    const kreisel = new Map();   // Kreiselstücke je Strassenklasse sammeln, danach zu Ringen verbinden
+    for (const el of j.elements || []) {
+      const t = el.tags || {};
+      if (el.type === "way" && /^(roundabout|circular)$/.test(t.junction || "")) { const p = geo(el.geometry); if (p.length < 2) continue; const h = t.highway || "";
+        (kreisel.get(h) || kreisel.set(h, []).get(h)).push(p); continue; }
+      if (ids) { const id = el.type + el.id; if (ids.has(id)) continue; ids.add(id); }
+      const code = (t["area:highway"] === "traffic_island" || t.traffic_calming === "island") ? 2 : 1;
+      let R = [];
+      if (el.type === "way") { const p = geo(el.geometry); if (p.length >= 4 && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) <= 10) R = [p]; }
+      else if (el.type === "relation") R = ringe((el.members || []).filter(m => m.type === "way" && m.role !== "inner").map(m => geo(m.geometry)).filter(p => p.length >= 2));
+      for (const r of R) if (Math.abs(flaeche(r)) >= 4 && Math.abs(flaeche(r)) < 400000) ablegen(code, r);
+    }
+    for (const [h, stuecke] of kreisel) for (const r of ringe(stuecke)) {
+      // zur Mitte hin verkleinern: Insel = Ring (Fahrbahnmitte) minus halbe Breite und 0,5 m Rand
+      let cx = 0, cy = 0; const m = r.length - 1; for (let i = 0; i < m; i++) { cx += r[i][0]; cy += r[i][1]; } cx /= m; cy /= m;
+      let rad = 0; for (let i = 0; i < m; i++) rad += Math.hypot(r[i][0] - cx, r[i][1] - cy); rad /= m;
+      const innen = rad - ((BREITE_KREISEL[h] || 6) / 2 + .5) * 10; if (innen < 15 || rad > 1500) continue;   // Minikreisel (< 1,5 m Insel) und Riesenringe weg
+      ablegen(3, r.map(([E, N]) => [Math.round(cx + (E - cx) * innen / rad), Math.round(cy + (N - cy) * innen / rad)]));
+    }
+    return n;
+  }
   for (const el of j.elements || []) {
     if (ids) { const id = el.type + el.id; if (el.id != null && ids.has(id)) continue; ids.add(id); }   // Linien über Gebietsgrenzen nur einmal
     if (art === "l" || art === "s") {
@@ -82,7 +129,11 @@ function start({ DATA_DIR, log }) {
       const K = T ? T.K : {}, n = T ? T.n : {}, fehlend = T ? T.fehlend : [], fertig = new Set(T ? T.fertig : []), start = T ? T.start : Date.now(), warte = ms => new Promise(ok => setTimeout(ok, ms));
       const idsAlle = T ? Object.fromEntries(Object.entries(T.ids).map(([a, l]) => [a, new Set(l)])) : {};
       if (T) log("Ausstattung: mache beim Zwischenstand weiter (" + fertig.size + " Abfragen fertig)");
-      for (const art of Object.keys(ABFRAGEN)) {
+      // nur fehlende Arten (neue Art, alter Datenstand noch gültig) → in die vorhandenen Kacheln einfügen
+      const nurFehlende = T ? !!T.nur : !!(D && Date.now() - D.zeit <= ALTER && Object.keys(ABFRAGEN).some(a => D.n[a] == null));
+      const arten = T && T.arten ? T.arten : nurFehlende ? Object.keys(ABFRAGEN).filter(a => D.n[a] == null) : Object.keys(ABFRAGEN);
+      if (nurFehlende && !T) { Object.assign(K, D.k); Object.assign(n, D.n); log("Ausstattung: lade nur neue Arten " + arten.join(",")); }
+      for (const art of arten) {
         const ids = idsAlle[art] || (idsAlle[art] = new Set()); if (n[art] == null) n[art] = 0;
         for (let g = 0; g < GEBIETE.length; g++) {
           if (fertig.has(art + g)) continue;
@@ -96,20 +147,22 @@ function start({ DATA_DIR, log }) {
           }
           if (!ok) fehlend.push(art + g);
           fertig.add(art + g);
-          try { fs.writeFileSync(TEIL, JSON.stringify({ start, K, n, fehlend, fertig: [...fertig], ids: Object.fromEntries(Object.entries(idsAlle).map(([a, st]) => [a, a === "l" || a === "s" ? [] : [...st]])) })); } catch (e) { log("Ausstattung: Zwischenstand:", e.message); }
+          try { fs.writeFileSync(TEIL, JSON.stringify({ start, nur: nurFehlende, arten, K, n, fehlend, fertig: [...fertig], ids: Object.fromEntries(Object.entries(idsAlle).map(([a, st]) => [a, a === "l" || a === "s" ? [] : [...st]])) })); } catch (e) { log("Ausstattung: Zwischenstand:", e.message); }
           await warte(PAUSE);   // Overpass schonen
         }
         log("Ausstattung:", art, n[art]);
       }
       if (!n.l && !n.s && !n.t) throw new Error("keine Daten erhalten");
       try { fs.unlinkSync(TEIL); } catch { }
-      D = { zeit: fehlend.length ? Date.now() - ALTER + 2 * 86400e3 : Date.now(), n, k: K, fehlend };   // Lücken → in 2 Tagen nochmals
+      D = nurFehlende ? { ...D, n, k: K, fehlend: (D.fehlend || []).concat(fehlend) } : { zeit: fehlend.length ? Date.now() - ALTER + 2 * 86400e3 : Date.now(), n, k: K, fehlend };   // Lücken → in 2 Tagen nochmals
       fs.writeFileSync(DATEI + ".tmp", JSON.stringify(D)); fs.renameSync(DATEI + ".tmp", DATEI);
+      // Datenstand für app/kacheln3d.js: nur ein ganz neuer Stand macht die 3D-Kacheln alt (eine neu dazugekommene Art nicht)
+      fs.writeFileSync(DATEI + ".zeit", String(D.zeit));
       fehler = null; letzte = Date.now(); log("Ausstattung aus OpenStreetMap:", JSON.stringify(n));
     } catch (e) { fehler = e.message; letzte = Date.now(); log("Ausstattung:", e.message); }
     laeuft = false; schritt = null;
   }
-  const faellig = () => !D || Date.now() - D.zeit > ALTER || (fehler && Date.now() - (letzte || 0) > 6 * 3600e3);
+  const faellig = () => !D || Date.now() - D.zeit > ALTER || Object.keys(ABFRAGEN).some(a => D.n[a] == null) || (fehler && Date.now() - (letzte || 0) > 6 * 3600e3);
   setTimeout(() => { if (faellig()) laden(); }, +(process.env.ZK_AUSSTATTUNG_START_MS || 240000)).unref();
   setInterval(() => { if (faellig()) laden(); }, 6 * 3600e3).unref();
   return {
@@ -117,4 +170,4 @@ function start({ DATA_DIR, log }) {
     status: () => ({ stand: D ? new Date(D.zeit).toISOString() : null, anzahl: D ? D.n : null, fehlendeGebiete: D ? (D.fehlend || []).length : null, fehler, laeuft, schritt }),
   };
 }
-module.exports = { start, einsortieren, markiert, seite };
+module.exports = { start, einsortieren, markiert, seite, ringe };

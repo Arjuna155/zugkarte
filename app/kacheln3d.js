@@ -56,7 +56,8 @@ function start({ DATA_DIR, log }) {
     pumpe.laeuft = false;
   }
   const datei = (a, x, y) => path.join(DIR(a), x + "_" + y + ".bin.gz");
-  const ausZeit = () => { try { return fs.statSync(path.join(DATA_DIR, "ausstattung.json")).mtimeMs; } catch { return 0; } };
+  // Stand der Ausstattung: ausstattung.json.zeit (nur bei einem ganz neuen Stand neu); fehlt die Datei, die Änderungszeit
+  const ausZeit = () => { try { return +fs.readFileSync(path.join(DATA_DIR, "ausstattung.json.zeit"), "utf8") || 0; } catch { } try { return fs.statSync(path.join(DATA_DIR, "ausstattung.json")).mtimeMs; } catch { return 0; } };
   // fertig und aktuell? (Strassen älter als die Ausstattung → neu bauen; die alte Kachel wird bis dahin weiter ausgeliefert)
   const aktuell = (a, x, y) => { try { const t = fs.statSync(datei(a, x, y)).mtimeMs; return !ARTEN[a].ausstattung || t > ausZeit(); } catch { return false; } };
   function bestellen(a, x, y, vorne) {

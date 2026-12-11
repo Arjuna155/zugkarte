@@ -1,4 +1,5 @@
 // ZugKarte – Einstieg: Grunddaten laden, Karte und Seitenleiste starten, Bildschleife
+import { stadtStarten } from "./karte/stadt.js";
 import { ladeBasis } from "./kern/basis.js";
 import { bauwerkeLaden } from "./kern/bauwerke.js";
 import { fpBrauche } from "./kern/fahrplan.js";
@@ -48,7 +49,7 @@ function bild(now) {
   fpBrauche(S.simMs);
   seiteStarten(); karteStarten(); feedbackStarten(); if (window.ZK_LOCAL && window.ZK_LOCAL.mode === "server") quellenStarten();
   an("karte", () => ortAusAdresse(K.map));
-  an("karte", () => { if (!K.ersatzStil) try { tageszeitStarten(); } catch (e) { console.error(e); } welt3dStarten(); strassen3dStarten(); fahrleitungStarten(); baeumeStarten(); wasserStarten(); daecherStarten(); bahnhoefeStarten(); wetterStarten(); if (!K.ersatzStil) schneeStarten(); verkehrStarten(); baustellenStarten(); gleiseStarten(); strassenStarten(K.map); zuege3dSchalter(); fahrzeugeStarten(); folgenStarten(); if (!K.ersatzStil) lichterStarten(); if (!K.ersatzStil) schattenStarten(); K.fz = true; if (window.ZK_LOCAL && window.ZK_LOCAL.mode === "server") vorratStarten(K.map).catch(e => console.warn(e)); });
+  an("karte", () => { if (!K.ersatzStil) try { tageszeitStarten(); } catch (e) { console.error(e); } welt3dStarten(); strassen3dStarten(); if (!K.ersatzStil) stadtStarten(); fahrleitungStarten(); baeumeStarten(); wasserStarten(); daecherStarten(); bahnhoefeStarten(); wetterStarten(); if (!K.ersatzStil) schneeStarten(); verkehrStarten(); baustellenStarten(); gleiseStarten(); strassenStarten(K.map); zuege3dSchalter(); fahrzeugeStarten(); folgenStarten(); if (!K.ersatzStil) lichterStarten(); if (!K.ersatzStil) schattenStarten(); K.fz = true; if (window.ZK_LOCAL && window.ZK_LOCAL.mode === "server") vorratStarten(K.map).catch(e => console.warn(e)); });
   bauwerkeLaden(); echtzeitStart(); sperrLaden(); setInterval(sperrLaden, 30 * 60000);
   requestAnimationFrame(bild);
   // für Tests und Messungen

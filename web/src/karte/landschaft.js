@@ -18,7 +18,7 @@ const meterX = (ausdruck, plus = 0) => ["interpolate", ["exponential", 2], ["zoo
 const FARBE = {
   wiese: "#a3bd7c", wald: "#5b7a43", waldLicht: "#6f8c52", gebuesch: "#83a05f", park: "#9ec47a", rebe: "#a8b36c",
   sumpf: "#8ea88a", fels: "#aba497", geroell: "#bdb6a9", eis: "#eef3f6", wasser: "#4f86a8", fluss: "#5a8fb0",
-  siedlung: "#c8c1b2", gewerbe: "#bdb9b2", asphalt: "#8b8d8f", feldweg: "#b9ab8e", pfad: "#c4b694", schotter: "#988f84", dach: "#b9a99a",
+  siedlung: "#c8c1b2", gewerbe: "#bdb9b2", pflaster: "#c2b9ab", insel: "#93b46c", randstein: "#d9d6cf", asphalt: "#8b8d8f", feldweg: "#b9ab8e", pfad: "#c4b694", schotter: "#988f84", dach: "#b9a99a",
 };
 
 export function landschaftStil(stil) {
@@ -66,6 +66,9 @@ export function landschaftStil(stil) {
     L.push({ id: "ls-siedlung", type: "fill", source: basis, "source-layer": "landuse", filter: ["match", ["get", "class"], ["residential", "suburb", "neighbourhood", "village", "town", "city"], true, false], paint: { "fill-color": FARBE.siedlung, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 9, .35, 14, .55], "fill-antialias": false } });
     L.push({ id: "ls-gewerbe", type: "fill", source: basis, "source-layer": "landuse", filter: ["match", ["get", "class"], ["industrial", "commercial", "retail", "railway", "parking", "quarry", "landfill"], true, false], paint: { "fill-color": FARBE.gewerbe, "fill-opacity": .6, "fill-antialias": false } });
   }
+  // Plätze und Fussgängerflächen aus OSM (stadt.js): Pflaster unter den Strassen
+  L.push({ id: "ls-platz", type: "fill", source: "stadt", minzoom: 13.5, filter: ["==", ["get", "c"], 1], paint: { "fill-color": FARBE.pflaster, "fill-antialias": false, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.2, .95] } });
+  L.push({ id: "ls-platz-m", type: "fill", source: "stadt", minzoom: 15, filter: ["==", ["get", "c"], 1], paint: { "fill-pattern": "m-pflaster", "fill-antialias": false, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 16, .8] } });
   // weicher Schatten am Fuss der Häuser (Umriss weich, die innere Hälfte liegt unter dem Haus)
   if (basis) L.push({ id: "ls-hausschatten", type: "line", source: basis, "source-layer": "building", minzoom: 14.5, layout: { "line-join": "round" }, paint: { "line-color": "#2b3526", "line-width": meter(2.5), "line-blur": meter(2), "line-opacity": ["interpolate", ["linear"], ["zoom"], 14.5, 0, 15.5, .32] } });
   // Schneedecke (schnee.js setzt Grenze und Sichtbarkeit nach den Messstationen); Wald und Felswände schimmern durch
@@ -113,18 +116,23 @@ export function landschaftStil(stil) {
       linie("ls-strasse" + (br ? "-bruecke" : ""), HS, br, 13.5, { "line-color": STRASSENFARBE.haupt, "line-width": meterX(B_HS), "line-opacity": ein(13.5) });
       linie("ls-autobahn" + (br ? "-bruecke" : ""), AB, br, 12.5, { "line-color": STRASSENFARBE.autobahn, "line-width": meterX(B_AB), "line-opacity": ein(12.5) });
     }
+    // Tramschienen nah als zwei dunkle Linien (Meterspur), bis die 3D-Schienen (bahnhoefe3d.js, ab Zoom 15.5) übernehmen
+    linie("ls-tram-schiene", ["transit"], false, 15, { "line-color": "#5d5f61", "line-width": meter(.12), "line-gap-width": meter(1.0), "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.4, .8, 15.5, 0] }, [TRAM], { "line-cap": "butt", "line-join": "round" });
     // Markierungen (nah): Mittellinie gestrichelt, Autobahn mit Randlinien und Leitlinie
     const stumpf = { "line-cap": "butt", "line-join": "round" }, weiss = STRASSENFARBE.linie;
     linie("ls-mitte", HS, false, 15.5, { "line-color": weiss, "line-width": meter(.18), "line-dasharray": [17, 33], "line-opacity": ein(15.5, .85) }, [["!=", ["get", "oneway"], 1]], stumpf);
     linie("ls-autobahn-rand", AB, false, 15, { "line-color": weiss, "line-width": meter(.2), "line-gap-width": meter(MARKE.rand * 2), "line-opacity": ein(15, .85) }, [["!=", ["get", "ramp"], 1]], stumpf);
     linie("ls-rampe-rand", AB, false, 15.5, { "line-color": weiss, "line-width": meter(.18), "line-gap-width": meter(MARKE.rampe * 2), "line-opacity": ein(15.5, .8) }, [["==", ["get", "ramp"], 1]], stumpf);
     linie("ls-autobahn-mitte", AB, false, 15.5, { "line-color": weiss, "line-width": meter(.18), "line-dasharray": [33, 67], "line-opacity": ein(15.5, .85) }, [["!=", ["get", "ramp"], 1]], stumpf);
+    // Kreisel- und Verkehrsinseln aus OSM (stadt.js) über den Strassen: grün mit hellem Randstein
+    L.push({ id: "ls-insel", type: "fill", source: "stadt", minzoom: 14, filter: ["!=", ["get", "c"], 1], paint: { "fill-color": FARBE.insel, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.6, 1] } });
+    L.push({ id: "ls-insel-rand", type: "line", source: "stadt", minzoom: 15, filter: ["!=", ["get", "c"], 1], layout: { "line-join": "round" }, paint: { "line-color": FARBE.randstein, "line-width": meter(.5), "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.6, 1] } });
     // Dächer flach, bis die 3D-Gebäude übernehmen (die Gebäude-Ebene sucht diese Quelle im Stil)
     L.push({ id: "ls-dach", type: "fill", source: basis, "source-layer": "building", minzoom: 13, paint: { "fill-color": FARBE.dach, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0, 13.6, .9] } });
   }
   return {
     ...stil, layers: L, terrain: undefined,
-    sources: { ...quellen, ...(BODEN.an ? { boden: BODEN_QUELLE } : {}), "dem-farbe": { type: "raster-dem", tiles: [DEM_URL], encoding: "terrarium", tileSize: 512, maxzoom: 12, bounds: [2.5, 41.5, 14.5, 52.0] } },   // wie GEBIET in karte.js
+    sources: { ...quellen, ...(BODEN.an ? { boden: BODEN_QUELLE } : {}), stadt: { type: "geojson", data: { type: "FeatureCollection", features: [] }, maxzoom: 18, tolerance: .2 }, "dem-farbe": { type: "raster-dem", tiles: [DEM_URL], encoding: "terrarium", tileSize: 512, maxzoom: 12, bounds: [2.5, 41.5, 14.5, 52.0] } },   // wie GEBIET in karte.js
     sky: { "sky-color": "#9cc3e2", "horizon-color": "#e6eef3", "fog-color": "#e1e9ee", "sky-horizon-blend": 0.55, "horizon-fog-blend": 0.45, "fog-ground-blend": 0.55, "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 12, 0.6, 14, 0] },
     light: { anchor: "map", position: [1.4, 300, 40], color: "#fffaf0", intensity: 0.35 },
   };

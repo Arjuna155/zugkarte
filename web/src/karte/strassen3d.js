@@ -23,7 +23,7 @@ export function ausstattungLaden(ks) {
   const fehlt = ks.filter(k => { const a = AU.get(k); return !a || (a.fehler && Date.now() - a.t > 10 * 60000); }); if (!fehlt.length) return;
   for (const k of fehlt) AU.set(k, { lauf: true });
   fetch("/api/ausstattung?k=" + fehlt.join(",")).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
-    for (const k of fehlt) { const d = j.k[k] || {}; AU.set(k, { l: auPunkte(d.l || []), s: auPunkte(d.s || []), t: auLinien(d.t || []), g: auLinien(d.g || []), b: auLinien(d.b || []), e: auLinien(d.e || []) }); }
+    for (const k of fehlt) { const d = j.k[k] || {}; AU.set(k, { l: auPunkte(d.l || []), s: auPunkte(d.s || []), t: auLinien(d.t || []), g: auLinien(d.g || []), b: auLinien(d.b || []), e: auLinien(d.e || []), f: auLinien(d.f || []) }); }
     S3.kacheln = AU.size; for (const fn of auHoerer) fn();
   }).catch(() => { for (const k of fehlt) AU.set(k, { fehler: true, t: Date.now() }); });
 }

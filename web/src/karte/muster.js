@@ -42,6 +42,13 @@ const BAU = {
       for (let x = 0; x < S; x += 2.2 * PR) { const r = (1.3 + z() * .7) * PR; kreis(g, x, y + r * .4, r, "#55703c", .35); kreis(g, x, y, r, ["#6d8a46", "#77944c", "#667f40"][Math.floor(z() * 3)]); } }
     return c;
   },
+  "m-pflaster": () => {   // Pflaster: Steine in versetzten Reihen, Fugen etwas dunkler, Töne leicht verschieden
+    const { c, g } = leinwand("#a8a092"), S = GR * PR, n = 8, h = S / n, z = zufall(83);
+    for (let j = 0; j < n; j++) { const w = S / 6, off = (j % 2) * w / 2;   // 6 Steine je Reihe → nahtlos
+      for (let x = -w; x < S + w; x += w) { const f = ["#c4bbad", "#bdb4a5", "#c9c1b4", "#b8af9f", "#c0b8ab"][Math.floor(z() * 5)];
+        g.fillStyle = f; for (const dx of [-S, 0]) { g.beginPath(); g.roundRect(x + off + dx + 1, j * h + 1, w - 2, h - 2, 2); g.fill(); } } }
+    return c;
+  },
   "m-sumpf": () => {   // Sumpf: Schilfbüschel und kleine Wasserstellen
     const { c, g } = leinwand("#93ab8c"), S = GR * PR, z = zufall(79);
     for (let i = 0; i < 7; i++) { const x = z() * S, y = z() * S, r = (2.5 + z() * 3) * PR; rund(g, x, y, r * 1.6, (g, x, y) => { g.globalAlpha = .55; g.fillStyle = "#6f9aa6"; g.beginPath(); g.ellipse(x, y, r * 1.5, r * .7, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }); }
