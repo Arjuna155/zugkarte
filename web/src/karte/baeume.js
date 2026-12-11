@@ -1,86 +1,73 @@
-// Bäume in 3D: Wald, lichter Wald, Gebüsch und Obstgärten aus der Landbedeckung der Grundkarte (landcover) werden beim
-// Hineinzoomen (ab Zoom ZB) mit einzelnen Bäumen bepflanzt. Raster fest im Raum (7 m, je Zelle ein Baum an zufälliger,
+// Bäume in 3D: Wald, lichter Wald, Gebüsch und Obstgärten werden beim Hineinzoomen (ab Zoom ZB) mit einzelnen Bäumen
+// bepflanzt. Seit 11.12.2026 fertig vom Server (/api/3d/baeume/14/x/y: je Baum Rasterzelle, Art, Geländehöhe; gebaut mit
+// app/geteilt/baeume.mjs aus der swisstopo-Landbedeckung). Raster fest im Raum (7 m, je Zelle ein Baum an zufälliger,
 // aber fester Stelle) – weiter weg / weiter draussen eine feste Teilmenge davon, so springen beim Zoomen keine Bäume.
-// Nadel- oder Laubbaum nach Höhe über Meer. Gezeichnet mit two InstancedMesh (three.js), Höhen in Portionen pro Bild.
+// Nadel- oder Laubbaum nach Höhe über Meer. Gezeichnet mit InstancedMesh (three.js), nach und nach eingeblendet.
 import { SCHNEE, schneeAnteil } from "./schnee.js";
 import { K } from "./karte.js";
 import { ladeThree, szeneMitLicht, gemeinsamerZeichner, schattenWerfer } from "./drei.js";
 import { VOR_3D } from "./tageszeit.js";
 import { ebene } from "../ui/ebenen.js";
-import { istHandy, nachLaden, neuBau, haeppchen, quellMerkmale, beiRuhe } from "../util.js";
+import { istHandy, nachLaden, neuBau, haeppchen, beiRuhe } from "../util.js";
+import { ARTEN, hash, baumLage } from "../../../app/geteilt/baeume.mjs";
+import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { DECK, deckHoehe } from "./decks.js";
 
 export const ZB = 14;
 const RASTER = 7, N_MAX = istHandy() ? 12000 : 90000, WEIT = istHandy() ? 1 : 1.5;   // Computer: weiter und dichter (Ziel 20.11.: Laptops/PCs, nicht Handys)
 export const BA = { an: true, n: 0, fertig: 0, liste: null };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
-let msFest = 0; const MS_FEST = () => msFest || (msFest = mc([8.23, 46.8]).meterInMercatorCoordinateUnits());
-let quelle = null, anker = null, ams = 1, bauZoom = 0, version = 0, hEx = -1;
+const BAEUME_V = 1, UEBERHOEHUNG = 1.3;   // = BAEUME_V in app/kacheln3d_werk.mjs; Höhen in den Kacheln wie setTerrain (×1,3)
+let anker = null, ams = 1, bauZoom = 0, version = 0, hEx = UEBERHOEHUNG;
 
-function quelleSuchen(map) { for (const l of map.getStyle().layers) if (l["source-layer"] === "landcover") return l.source; for (const l of map.getStyle().layers) if (l["source-layer"] === "transportation") return l.source; return null; }
-// fester Zufall je Rasterzelle (0 … 1)
-function hash(a, b, s) { let h = (a * 374761393 + b * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-// Art je Landbedeckung: Anteil der Zellen, Grösse, Gebüsch/Obst
-function art(p) {
-  const s = p.subclass, c = p.class;
-  if (s === "forest" || s === "wood" || c === "wood") return { dichte: 1, typ: "wald" };
-  if (s === "loose_forest") return { dichte: .35, typ: "wald" };
-  if (s === "scrub" || s === "woody_plant") return { dichte: .5, typ: "busch" };
-  if (s === "orchard") return { dichte: .22, typ: "obst" };
-  if (s === "park" || s === "recreation_ground") return { dichte: .06, typ: "laub" };
-  return null;
+// ---- Kacheln vom Server ----
+const KZ = 14, KN = 2 ** KZ, KACHELN = new Map();   // "x/y" → {st, t, ix0, iy0, n, pos, a}
+let nachKachel = null;   // Neuaufbau, wenn Kacheln angekommen sind (gebündelt)
+function kachelHolen(x, y) {
+  const k = x + "/" + y, alt = KACHELN.get(k); if (alt && (alt.st !== "fehler" || Date.now() - alt.t < 15000)) return;
+  KACHELN.set(k, { st: "laedt", t: Date.now() });
+  fetch("/api/3d/baeume/" + KZ + "/" + x + "/" + y + "?v=" + BAEUME_V).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(buf => {
+    const d = netzeLesen(buf), B = d.netze.baeume; KACHELN.set(k, { st: "da", t: Date.now(), ix0: d.kopf.ix0, iy0: d.kopf.iy0, n: B ? B.nv : 0, pos: B ? B.pos : null, a: B ? B.mk.a : null }); if (nachKachel) nachKachel();
+  }).catch(e => { KACHELN.set(k, { st: "fehler", t: Date.now() }); if (e === 503 && nachKachel) setTimeout(nachKachel, 16000); });
+}
+function aufraeumen(behalten) {
+  if (KACHELN.size <= 80) return;
+  const L = [...KACHELN.entries()].filter(([k]) => !behalten.has(k)).sort((a, b) => a[1].t - b[1].t);
+  for (const [k] of L.slice(0, KACHELN.size - 80)) KACHELN.delete(k);
 }
 function* bauen() {
   const map = K.map; if (!BA.an || !map || map.getZoom() < ZB) { BA.liste = null; BA.n = 0; return; }
-  if (!quelle) quelle = quelleSuchen(map); if (!quelle) return;
   const z = map.getZoom(), c = map.getCenter(), o = mc(c), ms = o.meterInMercatorCoordinateUnits();
   // Umkreis (m) und Anteil nach Zoom: nah alles, weiter draussen eine feste Teilmenge
-  const R = (z >= 16 ? 1300 : z >= 15 ? 2200 : 3200) * WEIT, anteil = z >= 16 ? 1 : z >= 15 ? (WEIT > 1 ? .8 : .55) : (WEIT > 1 ? .45 : .28);
-  // Raster fest im Raum: Zellgrösse aus einem festen Bezugspunkt (Mitte der Schweiz), nicht aus der Bildmitte – sonst
-  // verschiebt sich das Raster beim Verschieben der Karte und jede Zelle bekäme einen anderen Baum
-  const zelle = RASTER * MS_FEST(), kand = [], gesehen = new Set();
-  for (const f of quellMerkmale(map, quelle, "landcover")) { yield;
-    const a = art(f.properties); if (!a) continue; const g = f.geometry;
-    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
-    for (const poly of polys) {
-      // Ringe in Mercator; Zeilen-Füllung (gerade/ungerade, Löcher inklusive)
-      const ringe = poly.map(r => r.map(q => { const m = mc(q); return [m.x, m.y]; }));
-      let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const r of ringe[0]) { y0 = Math.min(y0, r[1]); y1 = Math.max(y1, r[1]); x0 = Math.min(x0, r[0]); x1 = Math.max(x1, r[0]); }
-      if (x1 < o.x - R * ms || x0 > o.x + R * ms || y1 < o.y - R * ms || y0 > o.y + R * ms) continue;
-      for (let iy = Math.floor(Math.max(y0, o.y - R * ms) / zelle); iy * zelle <= Math.min(y1, o.y + R * ms); iy++) {
-        const yc = (iy + .5) * zelle, xs = [];
-        for (const r of ringe) for (let k = 0, n = r.length; k < n; k++) { const A = r[k], Bq = r[(k + 1) % n]; if ((A[1] <= yc) !== (Bq[1] <= yc)) xs.push(A[0] + (yc - A[1]) / (Bq[1] - A[1]) * (Bq[0] - A[0])); }
-        xs.sort((p, q) => p - q);
-        for (let k = 0; k + 1 < xs.length; k += 2) for (let ix = Math.ceil(Math.max(xs[k], o.x - R * ms) / zelle - .5); (ix + .5) * zelle <= Math.min(xs[k + 1], o.x + R * ms); ix++) {
-          const h = hash(ix, iy, 1); if (h >= a.dichte * anteil) continue;
-          const key = ix + "," + iy; if (gesehen.has(key)) continue; gesehen.add(key);
-          const mx = (ix + .15 + .7 * hash(ix, iy, 2)) * zelle, my = (iy + .15 + .7 * hash(ix, iy, 3)) * zelle, d = Math.hypot(mx - o.x, my - o.y) / ms; if (d > R) continue;
-          kand.push({ mx, my, h: h / a.dichte, d, typ: a.typ, r: hash(ix, iy, 4), g: hash(ix, iy, 5) });
-        }
-      }
+  const R = (z >= 16 ? 1300 : z >= 15 ? 2200 : 3200) * WEIT, anteil = z >= 16 ? 1 : z >= 15 ? (WEIT > 1 ? .8 : .55) : (WEIT > 1 ? .45 : .28), r = R * ms;
+  const behalten = new Set(), kand = [];
+  for (let x = Math.floor((o.x - r) * KN); x <= Math.floor((o.x + r) * KN); x++) for (let y = Math.floor((o.y - r) * KN); y <= Math.floor((o.y + r) * KN); y++) {
+    const dx = Math.max(x / KN - o.x, 0, o.x - (x + 1) / KN), dy = Math.max(y / KN - o.y, 0, o.y - (y + 1) / KN); if (Math.hypot(dx, dy) > r) continue;
+    behalten.add(x + "/" + y); kachelHolen(x, y);
+  }
+  aufraeumen(behalten);
+  for (const k of behalten) { const T = KACHELN.get(k); if (!T || T.st !== "da" || !T.n) continue; yield;
+    for (let i = 0; i < T.n; i++) {
+      if ((i & 4095) === 4095) yield;
+      const ix = T.ix0 + Math.round(T.pos[i * 3]), iy = T.iy0 + Math.round(T.pos[i * 3 + 1]), A = ARTEN[T.a[i]]; if (!A) continue;
+      const h = hash(ix, iy, 1); if (h >= A.dichte * anteil) continue;
+      const [mx, my] = baumLage(ix, iy), d = Math.hypot(mx - o.x, my - o.y) / ms; if (d > R) continue;
+      kand.push({ mx, my, h: h / A.dichte, d, typ: A.typ, r: hash(ix, iy, 4), g: hash(ix, iy, 5), z: T.pos[i * 3 + 2] });
     }
   }
   // zu viele: nur nach dem festen Zufall der Zelle auswählen (nicht nach der Lage zur Bildmitte) – so bleibt beim
-  // Verschieben jeder Baum, der vorher stand, auch stehen
+  // Verschieben jeder Baum, der vorher stand, auch stehen. Danach nahe zuerst (werden zuerst eingeblendet).
   if (kand.length > N_MAX) { kand.sort((a, b) => a.h - b.h); kand.length = N_MAX; }
+  kand.sort((a, b) => a.d - b.d);
   anker = o; ams = ms; bauZoom = z; version++;
-  BA.liste = kand.map(k => ({ ...k, x: (k.mx - o.x) / ms, y: (k.my - o.y) / ms, z: NaN })); BA.n = BA.liste.length; BA.fertig = 0; hEx = -1;
+  BA.liste = kand.map(k => { const meer = k.z / UEBERHOEHUNG, nadel = Math.max(.38, Math.min(.92, .38 + (meer - 600) / 1600));
+    return { ...k, x: (k.mx - o.x) / ms, y: (k.my - o.y) / ms, nadel: k.typ === "wald" ? k.g < nadel : false }; });
+  BA.n = BA.liste.length; BA.fertig = 0;
 }
-// Geländehöhe in Portionen (≤ 5 ms pro Bild); Nadelbaum-Anteil nach Höhe
+// Einblenden in Portionen (die Höhen kommen fertig vom Server): je Bild höchstens 12 000 Bäume neu hochladen
 function hoehen() {
-  const L = BA.liste, map = K.map; if (!L) return false; const T = map.getTerrain(), ex = T ? T.exaggeration || 1 : 0;
-  if (ex !== hEx) { hEx = ex; BA.fertig = 0; }
-  if (BA.fertig >= L.length) return false;
-  const bis = performance.now() + 5;
-  while (BA.fertig < L.length && performance.now() < bis) {
-    for (let n = 0; n < 200 && BA.fertig < L.length; n++) {
-      const b = L[BA.fertig++], ll = new maplibregl.MercatorCoordinate(b.mx, b.my).toLngLat();
-      const e = ex ? map.queryTerrainElevation(ll) : 0; b.z = e === null || e === undefined ? NaN : e;
-      const meer = ex ? b.z / ex : 600, nadel = Math.max(.38, Math.min(.92, .38 + (meer - 600) / 1600));
-      b.nadel = b.typ === "wald" ? b.g < nadel : false;
-    }
-  }
-  return true;
+  const L = BA.liste; if (!L || BA.fertig >= L.length) return false;
+  BA.fertig = Math.min(L.length, BA.fertig + 12000); return true;
 }
 // Geometrie (z nach oben, Höhe 1, Fuss bei 0) mit Farbe je Ecke
 function geo(teile) {
@@ -161,7 +148,7 @@ export function baeumeStarten() {
   const N = neuBau(map, "baeume", async () => { await haeppchen(map, bauen()); map.triggerRepaint(); }, 400, 6, { R: () => { const z = map.getZoom(); return (z >= 16 ? 1300 : z >= 15 ? 2200 : 3200) * WEIT; }, grenzen: [ZB, 15, 16] }), neu = N.zwang;
   const laden = () => { if (geladen || map.getZoom() < ZB - .5) return; geladen = true; ladeThree().then(() => { try { map.addLayer(schicht(), VOR_3D()); } catch (e) { console.error(e); } neu(); }); };
   beiRuhe(map, () => { laden(); N.bewegt(); });
-  map.on("sourcedata", e => { if (quelle && e.sourceId === quelle && e.isSourceLoaded && map.getZoom() >= ZB) N.kacheln(); });
+  let wart = 0; nachKachel = () => { clearTimeout(wart); wart = setTimeout(() => N.zwang(), 150); };
   ebene({ id: "baeume", name: "Bäume (3D, beim Hineinzoomen)", an: true, setze: an => { BA.an = an; if (an) { laden(); neu(); } else { BA.liste = null; } map.triggerRepaint(); } });
   laden();
 }

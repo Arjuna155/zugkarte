@@ -9,8 +9,10 @@ import { createRequire } from "module";
 import { parentPort, workerData } from "worker_threads";
 import { bauStrassen, kachelSchreiben, KACHEL_V } from "./geteilt/strassen.mjs";
 import { bauDaecher, DACH_TAFEL } from "./geteilt/daecher.mjs";
-import { netzeSchreiben } from "./geteilt/netze.mjs";
+import { netzeSchreiben, Netz } from "./geteilt/netze.mjs";
+import { baeumeInKachel, artIndex, ZELLE, hash as hashB } from "./geteilt/baeume.mjs";
 export const DAECHER_V = 1;   // auch in app/kacheln3d.js
+export const BAEUME_V = 1;    // auch in app/kacheln3d.js und web/src/karte/baeume.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
@@ -21,6 +23,7 @@ const TILEJSON = process.env.ZK_TILEJSON || "https://vectortiles.geo.admin.ch/ti
 const VT_DIR = path.join(DATA_DIR, "kacheln", String(Z)); fs.mkdirSync(VT_DIR, { recursive: true });
 export const ZIEL = path.join(DATA_DIR, "3d", "strassen", "v" + KACHEL_V, String(Z)); fs.mkdirSync(ZIEL, { recursive: true });
 const ZIEL_D = path.join(DATA_DIR, "3d", "daecher", "v" + DAECHER_V, String(Z)); fs.mkdirSync(ZIEL_D, { recursive: true });
+const ZIEL_B = path.join(DATA_DIR, "3d", "baeume", "v" + BAEUME_V, String(Z)); fs.mkdirSync(ZIEL_B, { recursive: true });
 const UEBERHOEHUNG = 1.3;   // wie setTerrain in karte.js und app/dem.mjs
 const DEM = demQuelle(DATA_DIR, 48);
 
@@ -136,6 +139,30 @@ async function bauenDaecher(x, y) {
   return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
 }
 
+// ---- Bäume einer Kachel: je Baum Rasterzelle (relativ zur ersten Zelle der Kachel), Art und Geländehöhe ----
+async function bauenBaeume(x, y) {
+  const t0 = Date.now(), X0 = x / N, Y0 = y / N, X1 = (x + 1) / N, Y1 = (y + 1) / N;
+  const buf = await vektorKachel(x, y), flaechen = [];
+  if (buf && buf.length) for (const L of mvt(buf)) { if (L.name !== "landcover") continue; const E = L.extent;
+    for (const F of L.features) { if (F.typ !== 3) continue; const art = artIndex(F.props); if (art < 0) continue;
+      // Ringe in Polygone teilen (Aussenring = positive Fläche in Kachelkoordinaten, danach seine Löcher)
+      let poly = null; for (const r of F.linien) { if (r.length < 3) continue; const ring = r.map(([px, py]) => [(x + px / E) / N, (y + py / E) / N]);
+        if (flaecheMvt(r) > 0) { poly = { art, ringe: [ring] }; flaechen.push(poly); } else if (poly) poly.ringe.push(ring); }
+    }
+  }
+  const B = baeumeInKachel(flaechen, X0, Y0, X1, Y1), ix0 = Math.floor(X0 / ZELLE), iy0 = Math.floor(Y0 / ZELLE);
+  const netz = new Netz("baeume", [["a", "u8", 1]]);
+  if (B.length) {
+    await DEM.vorbereiten(x - 1, y - 1, x + 1, y + 1);
+    for (const b of B) { const mx = (b.ix + .15 + .7 * hashB(b.ix, b.iy, 2)) * ZELLE, my = (b.iy + .15 + .7 * hashB(b.ix, b.iy, 3)) * ZELLE, z = DEM.hoeheMerc(mx, my);
+      netz.v(b.ix - ix0, b.iy - iy0, z == null || isNaN(z) ? 0 : z, b.art); }
+  }
+  const roh = Buffer.from(netzeSchreiben({ v: BAEUME_V, z: Z, x, y, ix0, iy0, n: B.length, ms: Date.now() - t0, zeit: Date.now() }, [netz]));
+  const gz = zlib.gzipSync(roh, { level: 6 }), f = path.join(ZIEL_B, x + "_" + y + ".bin.gz");
+  fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
+  return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl: { baeume: B.length } };
+}
+
 // Linie auf die Kachelfläche [0, E]² schneiden; Teile mit Kennzeichen, ob ein Ende auf dem Kachelrand liegt
 function schneiden(lin, E) {
   const aussen = q => q[0] < 0 || q[0] > E || q[1] < 0 || q[1] > E, teile = []; let cur = null;
@@ -175,6 +202,6 @@ function verbinden(stuecke) {
 }
 
 parentPort.on("message", async ({ id, art, x, y }) => {
-  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : bauen)(x, y)) }); }
+  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : bauen)(x, y)) }); }
   catch (e) { parentPort.postMessage({ id, ok: false, fehler: e.message }); }
 });
