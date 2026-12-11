@@ -4,6 +4,7 @@
 //  2. Grobpaket: alle Kacheln der Grundkarte, des Reliefs und des Geländes bis Zoom 11 über der Schweiz (~2000 Kacheln)
 //  3. nach jedem Verschieben: ein Ring von Kacheln rund um den Ausschnitt auf der aktuellen Zoomstufe
 // Alles langsam (wenige Abfragen gleichzeitig) und erst, wenn die Karte ruht. Live-Daten laden die Ebenen wie bisher.
+import { AU_V } from "../karte/strassen3d.js";
 import { beiRuhe } from "../util.js";
 import { BODEN_CACHE, BODEN_V } from "../karte/boden.js";
 
@@ -52,7 +53,7 @@ function kachelnIn(q, z, w, s, o, n) {
 async function eigeneDaten(map) {
   const ks = []; for (let x = 0; x < 36; x++) for (let y = 0; y < 23; y++) ks.push(x + "_" + y);
   const urls = [];
-  for (let i = 0; i < ks.length; i += 30) urls.push("/api/ausstattung?k=" + ks.slice(i, i + 30).join(","));
+  for (let i = 0; i < ks.length; i += 30) urls.push("/api/ausstattung?v=" + AU_V + "&k=" + ks.slice(i, i + 30).join(","));
   for (let i = 0; i < ks.length; i += 60) urls.push("/api/perrons?k=" + ks.slice(i, i + 60).join(","));
   VR.eigeneN = urls.length;
   await abarbeiten(map, urls, 2, () => VR.eigene++);
