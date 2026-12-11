@@ -24,7 +24,7 @@ const naheStadt = (x, y) => Math.min(...STAEDTE.map(([a, b]) => Math.hypot(a - x
 // Arten: Version (muss zur Rechnung passen: KACHEL_V in app/geteilt/strassen.mjs, DAECHER_V in app/kacheln3d_werk.mjs),
 // Hintergrund-Gebiet, und ob die Kachel von der Strassenausstattung (OSM) abhängt
 const ARTEN = {
-  strassen: { v: 3, gebiet: "zuerich", ausstattung: true },
+  strassen: { v: 3, gebiet: "schweiz", ausstattung: true },
   daecher: { v: 1, gebiet: "schweiz", ausstattung: false },
   baeume: { v: 1, gebiet: "schweiz", ausstattung: false },
   bauwerke: { v: 1, gebiet: "schweiz", ausstattung: false },
