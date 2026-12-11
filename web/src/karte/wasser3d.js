@@ -21,7 +21,12 @@ function bauen() {
   if (!quelle) quelle = quelleSuchen(map); if (!quelle) return;
   const o = mc(map.getCenter()), ms = o.meterInMercatorCoordinateUnits(), T = map.getTerrain(), ex = T ? T.exaggeration || 1 : 0;
   const pos = [], gesehen = new Set(); let fl = 0; fehlt = false;
-  for (const f of quellMerkmale(map, quelle, "water")) {
+  // gröbere Kacheln haben dieselben Seen/Flüsse nochmals, vereinfacht und leicht verschoben → doppelt gezeichnet
+  // («Geisterbild» der Limmat bei Dietikon). Eine Kachel fällt weg, sobald eine feinere Kachel in ihrem Gebiet geladen ist.
+  const MF = quellMerkmale(map, quelle, "water"), ueberdeckt = new Set();
+  for (const f of MF) { const t = f.tile; if (!t) continue; for (let z = t.z - 1, x = t.x, y = t.y; z >= 0; z--) { x >>= 1; y >>= 1; ueberdeckt.add(z + "/" + x + "/" + y); } }
+  for (const f of MF) {
+    if (f.tile && ueberdeckt.has(f.tile.z + "/" + f.tile.x + "/" + f.tile.y)) continue;
     const g = f.geometry, polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
     for (const poly of polys) {
       if (!poly[0] || poly[0].length < 4) continue;

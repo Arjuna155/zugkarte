@@ -59,9 +59,16 @@ export function landschaftStil(stil) {
     L.push({ id: "ls-geroell-m", type: "fill", source: relief, "source-layer": "hillshade", filter: ["==", ["get", "mask"], "scree"], paint: { "fill-color": FARBE.geroell, "fill-opacity": .8, "fill-antialias": false } });
     L.push({ id: "ls-geroell", type: "fill", source: relief, "source-layer": "scree", paint: { "fill-color": FARBE.geroell, "fill-opacity": .55, "fill-antialias": false } });
     L.push({ id: "ls-eis-m", type: "fill", source: relief, "source-layer": "hillshade", filter: ["==", ["get", "mask"], "ice"], paint: { "fill-color": FARBE.eis, "fill-opacity": .95, "fill-antialias": false } });
+    // gemalte Muster (muster.js) für Fels, Geröll und Eis, nah eingeblendet
+    const mr = (id, filt, layer, bild, o) => L.push({ id, type: "fill", source: relief, "source-layer": layer, minzoom: 11, ...(filt ? { filter: filt } : {}), paint: { "fill-pattern": bild, "fill-antialias": false, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0, 12.5, o] } });
+    mr("ls-fels-p", ["==", ["get", "mask"], "rock"], "hillshade", "m-fels", .8);
+    mr("ls-geroell-p", ["==", ["get", "mask"], "scree"], "hillshade", "m-geroell", .7);
+    mr("ls-geroell-p2", null, "scree", "m-geroell", .5);
+    mr("ls-eis-p", ["==", ["get", "mask"], "ice"], "hillshade", "m-gletscher", .85);
   }
   if (basis) {
     L.push({ id: "ls-gletscher", type: "fill", source: basis, "source-layer": "landcover", filter: ["any", ["==", ["get", "subclass"], "glacier"], ["match", ["get", "class"], ["glacier", "ice"], true, false]], paint: { "fill-color": FARBE.eis, "fill-opacity": .95, "fill-antialias": false } });
+    L.push({ id: "ls-gletscher-m", type: "fill", source: basis, "source-layer": "landcover", minzoom: 11, filter: ["any", ["==", ["get", "subclass"], "glacier"], ["match", ["get", "class"], ["glacier", "ice"], true, false]], paint: { "fill-pattern": "m-gletscher", "fill-antialias": false, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0, 12.5, .85] } });
     // Siedlungsflächen leicht getönt (ohne Umrisse)
     L.push({ id: "ls-siedlung", type: "fill", source: basis, "source-layer": "landuse", filter: ["match", ["get", "class"], ["residential", "suburb", "neighbourhood", "village", "town", "city"], true, false], paint: { "fill-color": FARBE.siedlung, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 9, .35, 14, .55], "fill-antialias": false } });
     L.push({ id: "ls-gewerbe", type: "fill", source: basis, "source-layer": "landuse", filter: ["match", ["get", "class"], ["industrial", "commercial", "retail", "railway", "parking", "quarry", "landfill"], true, false], paint: { "fill-color": FARBE.gewerbe, "fill-opacity": .6, "fill-antialias": false } });
@@ -114,7 +121,12 @@ export function landschaftStil(stil) {
     band("ls-strasse-klein", ["minor"], STRASSENFARBE.klein, STRASSENBREITE.minor, 14);
     for (const br of [false, true]) {
       linie("ls-strasse" + (br ? "-bruecke" : ""), HS, br, 13.5, { "line-color": STRASSENFARBE.haupt, "line-width": meterX(B_HS), "line-opacity": ein(13.5) });
-      linie("ls-autobahn" + (br ? "-bruecke" : ""), AB, br, 12.5, { "line-color": STRASSENFARBE.autobahn, "line-width": meterX(B_AB), "line-opacity": ein(12.5) });
+      // Rampen zuerst, mit ihren Randlinien; die Hauptfahrbahn darüber deckt die Randlinien dort zu, wo die Rampe einmündet
+      // (vorher kreuzten die Randlinien der Rampe an jedem Anschluss die Fahrbahn)
+      const RAMPE = ["==", ["get", "ramp"], 1];
+      linie("ls-autobahn-rampe" + (br ? "-bruecke" : ""), AB, br, 12.5, { "line-color": STRASSENFARBE.autobahn, "line-width": meter(RAMPE_BREITE), "line-opacity": ein(12.5) }, [RAMPE]);
+      if (!br) linie("ls-rampe-rand", AB, false, 15.5, { "line-color": STRASSENFARBE.linie, "line-width": meter(.18), "line-gap-width": meter(MARKE.rampe * 2), "line-opacity": ein(15.5, .8) }, [RAMPE], { "line-cap": "butt", "line-join": "round" });
+      linie("ls-autobahn" + (br ? "-bruecke" : ""), AB, br, 12.5, { "line-color": STRASSENFARBE.autobahn, "line-width": meter(STRASSENBREITE.motorway), "line-opacity": ein(12.5) }, [["!", RAMPE]]);
     }
     // Tramschienen nah als zwei dunkle Linien (Meterspur), bis die 3D-Schienen (bahnhoefe3d.js, ab Zoom 15.5) übernehmen
     linie("ls-tram-schiene", ["transit"], false, 15, { "line-color": "#5d5f61", "line-width": meter(.12), "line-gap-width": meter(1.0), "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.4, .8, 15.5, 0] }, [TRAM], { "line-cap": "butt", "line-join": "round" });
@@ -122,7 +134,6 @@ export function landschaftStil(stil) {
     const stumpf = { "line-cap": "butt", "line-join": "round" }, weiss = STRASSENFARBE.linie;
     linie("ls-mitte", HS, false, 15.5, { "line-color": weiss, "line-width": meter(.18), "line-dasharray": [17, 33], "line-opacity": ein(15.5, .85) }, [["!=", ["get", "oneway"], 1]], stumpf);
     linie("ls-autobahn-rand", AB, false, 15, { "line-color": weiss, "line-width": meter(.2), "line-gap-width": meter(MARKE.rand * 2), "line-opacity": ein(15, .85) }, [["!=", ["get", "ramp"], 1]], stumpf);
-    linie("ls-rampe-rand", AB, false, 15.5, { "line-color": weiss, "line-width": meter(.18), "line-gap-width": meter(MARKE.rampe * 2), "line-opacity": ein(15.5, .8) }, [["==", ["get", "ramp"], 1]], stumpf);
     linie("ls-autobahn-mitte", AB, false, 15.5, { "line-color": weiss, "line-width": meter(.18), "line-dasharray": [33, 67], "line-opacity": ein(15.5, .85) }, [["!=", ["get", "ramp"], 1]], stumpf);
     // Kreisel- und Verkehrsinseln aus OSM (stadt.js) über den Strassen: grün mit hellem Randstein
     L.push({ id: "ls-insel", type: "fill", source: "stadt", minzoom: 14, filter: ["!=", ["get", "c"], 1], paint: { "fill-color": FARBE.insel, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.6, 1] } });

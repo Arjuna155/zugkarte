@@ -42,6 +42,35 @@ const BAU = {
       for (let x = 0; x < S; x += 2.2 * PR) { const r = (1.3 + z() * .7) * PR; kreis(g, x, y + r * .4, r, "#55703c", .35); kreis(g, x, y, r, ["#6d8a46", "#77944c", "#667f40"][Math.floor(z() * 3)]); } }
     return c;
   },
+  "m-fels": () => {   // Fels: Platten mit dunklen Rissen, hellen Kanten und Schattenflecken
+    const { c, g } = leinwand("#a59e91"), S = GR * PR, z = zufall(97);
+    for (let i = 0; i < 14; i++) { const x = z() * S, y = z() * S, r = (5 + z() * 9) * PR;   // hellere und dunklere Platten
+      const f = z() < .5 ? "#b3ac9f" : "#958e81"; rund(g, x, y, r, (g, x, y) => kreis(g, x, y, r, f, .35)); }
+    g.lineCap = "round";
+    for (let i = 0; i < 16; i++) {   // Risse: kurze geknickte Linien, steil (Fels bricht senkrecht)
+      let x = z() * S, y = z() * S; const pts = [[x, y]];
+      for (let k = 0; k < 3; k++) { x += (z() - .5) * 6 * PR; y += (2 + z() * 5) * PR; pts.push([x, y]); }
+      for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) {
+        g.strokeStyle = "#e2ddd3"; g.globalAlpha = .45; g.lineWidth = .9 * PR; g.beginPath(); pts.forEach(([a, b], k) => k ? g.lineTo(a + dx - PR * .8, b + dy) : g.moveTo(a + dx - PR * .8, b + dy)); g.stroke();
+        g.strokeStyle = "#6e675c"; g.globalAlpha = .7; g.lineWidth = .8 * PR; g.beginPath(); pts.forEach(([a, b], k) => k ? g.lineTo(a + dx, b + dy) : g.moveTo(a + dx, b + dy)); g.stroke(); } }
+    g.globalAlpha = 1; return c;
+  },
+  "m-geroell": () => {   // Geröll: viele kleine Steine mit Schatten
+    const { c, g } = leinwand("#b6ae9f"), S = GR * PR, z = zufall(109);
+    for (let i = 0; i < 160; i++) { const x = z() * S, y = z() * S, r = (.7 + z() * 1.6) * PR, f = ["#c9c2b5", "#a39b8d", "#bfb8aa", "#d3cdc2", "#9a9284"][Math.floor(z() * 5)];
+      rund(g, x, y, r * 2, (g, x, y) => { kreis(g, x + r * .4, y + r * .5, r, "#6f685c", .35); kreis(g, x, y, r, f); }); }
+    return c;
+  },
+  "m-gletscher": () => {   // Gletscher: Eis mit leichten Blautönen und Spalten (quer zur Fliessrichtung, hier waagrecht)
+    const { c, g } = leinwand("#e9f0f4"), S = GR * PR, z = zufall(127);
+    for (let i = 0; i < 10; i++) { const x = z() * S, y = z() * S, r = (6 + z() * 10) * PR; const f = z() < .5 ? "#dbe7ef" : "#f6f9fb"; rund(g, x, y, r, (g, x, y) => kreis(g, x, y, r, f, .4)); }
+    g.lineCap = "round";
+    for (let i = 0; i < 12; i++) { const x = z() * S, y = z() * S, L = (6 + z() * 12) * PR, b = (z() - .5) * 4 * PR;
+      for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) {
+        g.strokeStyle = "#8fb0c6"; g.globalAlpha = .55; g.lineWidth = 1.1 * PR; g.beginPath(); g.moveTo(x + dx, y + dy); g.quadraticCurveTo(x + dx + L / 2, y + dy + b, x + dx + L, y + dy); g.stroke();
+        g.strokeStyle = "#ffffff"; g.globalAlpha = .7; g.lineWidth = .7 * PR; g.beginPath(); g.moveTo(x + dx, y + dy + 1.2 * PR); g.quadraticCurveTo(x + dx + L / 2, y + dy + b + 1.2 * PR, x + dx + L, y + dy + 1.2 * PR); g.stroke(); } }
+    g.globalAlpha = 1; return c;
+  },
   "m-pflaster": () => {   // Pflaster: Steine in versetzten Reihen, Fugen etwas dunkler, Töne leicht verschieden
     const { c, g } = leinwand("#a8a092"), S = GR * PR, n = 8, h = S / n, z = zufall(83);
     for (let j = 0; j < n; j++) { const w = S / 6, off = (j % 2) * w / 2;   // 6 Steine je Reihe → nahtlos
