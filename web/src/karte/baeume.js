@@ -145,7 +145,7 @@ function schicht() {
 }
 export function baeumeStarten() {
   const map = K.map; let geladen = false, t = 0;
-  const N = neuBau(map, "baeume", async () => { await haeppchen(map, bauen()); map.triggerRepaint(); }, 400, 6, { R: () => { const z = map.getZoom(); return (z >= 16 ? 1300 : z >= 15 ? 2200 : 3200) * WEIT; }, grenzen: [ZB, 15, 16] }), neu = N.zwang;
+  const N = neuBau(map, "baeume", async () => { await haeppchen(map, bauen()); map.triggerRepaint(); }, 150, 0, { R: () => { const z = map.getZoom(); return (z >= 16 ? 1300 : z >= 15 ? 2200 : 3200) * WEIT; }, grenzen: [ZB, 15, 16] }), neu = N.zwang;
   const laden = () => { if (geladen || map.getZoom() < ZB - .5) return; geladen = true; ladeThree().then(() => { try { map.addLayer(schicht(), VOR_3D()); } catch (e) { console.error(e); } neu(); }); };
   beiRuhe(map, () => { laden(); N.bewegt(); });
   let wart = 0; nachKachel = () => { clearTimeout(wart); wart = setTimeout(() => N.zwang(), 150); };

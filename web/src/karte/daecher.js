@@ -161,7 +161,7 @@ export function daecherStarten() {
     aufraeumen(new Set(L.map(e => e.x + "/" + e.y)));
     for (const e of L) { const k = KACHELN.get(e.x + "/" + e.y); if (k && k.st === "da") k.nah = e.d <= R_TAG; }
     noetig = L; zeigen();
-  }, 300, 5, { R: () => umkreis(map) / 2, grenzen: [ZD, Z_TAG, 16, 17] });
+  }, 150, 0, { R: () => umkreis(map) / 2, grenzen: [ZD, Z_TAG, 16, 17] });   // Vorrang 0: kostet fast nichts mehr (Kacheln vom Server)
   // Neue Kacheln nicht alle auf einmal zeigen: jede wird beim ersten Zeichnen auf die Grafikkarte geladen (gemessen
   // 0,12–0,19 s pro Bild, wenn mehrere gleichzeitig kamen). Darum höchstens eine neue Kachel je ~2 Bilder, nächste zuerst.
   let noetig = [], wartet = false;
@@ -173,6 +173,8 @@ export function daecherStarten() {
     if (noetig.some(e => { const k = KACHELN.get(e.x + "/" + e.y); return k && k.st === "da" && !k.gezeigt; }) && !wartet) { wartet = true; map.once("render", () => setTimeout(() => { wartet = false; zeigen(); }, 30)); }
   };
   an("schnee", () => { schnee(); map.triggerRepaint(); });
+  // Tag ↔ Nacht: Tagfenster ein-/ausblenden, ohne auf das nächste Verschieben zu warten
+  let warNacht = TZ.nacht >= .6; setInterval(() => { const n = TZ.nacht >= .6; if (n !== warNacht) { warNacht = n; zeigen(); } }, 5000);
   beiRuhe(map, N.bewegt); map.on("terrain", N.zwang);
   window.__da = DA; N.zwang();
 }
