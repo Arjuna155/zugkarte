@@ -1,0 +1,145 @@
+// Arbeits-Thread: baut 3D-Strassenkacheln (Stufe 14 = swisstopo-Vektorkacheln, ~1,7 km) für die Karte.
+// Eingaben: swisstopo-Vektorkacheln (3 × 3 um die Kachel, Linien an den Kachelgrenzen wieder zusammengesetzt), Gelände
+// (Mapterhorn, wie die Karte es zeichnet, app/dem.mjs), Strassenausstattung aus OSM (DATA_DIR/ausstattung.json).
+// Rechnung: app/geteilt/strassen.mjs (dieselbe wie im Browser). Ausgabe: DATA_DIR/3d/strassen/v<KACHEL_V>/14/x_y.bin.gz
+import fs from "fs";
+import path from "path";
+import zlib from "zlib";
+import { createRequire } from "module";
+import { parentPort, workerData } from "worker_threads";
+import { bauStrassen, kachelSchreiben, KACHEL_V } from "./geteilt/strassen.mjs";
+import { demQuelle } from "./dem.mjs";
+
+const require = createRequire(import.meta.url);
+const { mvt } = require("./tunnel.js");
+const { DATA_DIR } = workerData;
+const Z = 14, N = 2 ** Z, EXT_RAND = 90;   // Arbeitsbereich: Kachel + 90 m (Bänder, Scheiben, Ausstattung am Rand)
+const TILEJSON = process.env.ZK_TILEJSON || "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json";
+const VT_DIR = path.join(DATA_DIR, "kacheln", String(Z)); fs.mkdirSync(VT_DIR, { recursive: true });
+export const ZIEL = path.join(DATA_DIR, "3d", "strassen", "v" + KACHEL_V, String(Z)); fs.mkdirSync(ZIEL, { recursive: true });
+const DEM = demQuelle(DATA_DIR, 48);
+
+// ---- swisstopo-Vektorkacheln (zwischengespeichert 60 Tage) ----
+let vorlage = null;
+async function vektorKachel(x, y) {
+  const f = path.join(VT_DIR, x + "_" + y + ".pbf");
+  try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < 60 * 86400e3) return fs.readFileSync(f); } catch { }
+  if (!vorlage) vorlage = (await (await fetch(TILEJSON, { signal: AbortSignal.timeout(30000) })).json()).tiles[0];
+  const url = vorlage.replace("{z}", Z).replace("{x}", x).replace("{y}", y);
+  for (let v = 0; v < 3; v++) {
+    try { const r = await fetch(url, { headers: { "User-Agent": "ZugKarte (3d-swiss.ch)" }, signal: AbortSignal.timeout(30000) });
+      if (r.status === 204 || r.status === 404) { fs.writeFileSync(f, ""); return Buffer.alloc(0); } if (!r.ok) throw new Error("HTTP " + r.status);
+      let b = Buffer.from(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = zlib.gunzipSync(b); fs.writeFileSync(f, b); return b; }
+    catch (e) { if (v === 2) throw e; await new Promise(o => setTimeout(o, 1500 * (v + 1))); }
+  }
+}
+
+// ---- Koordinaten ----
+const ERDUMFANG = 2 * Math.PI * 6371008.8;
+const latAusY = my => 360 / Math.PI * Math.atan(Math.exp((180 - my * 360) * Math.PI / 180)) - 90;
+const merc = (lng, lat) => [(lng + 180) / 360, (180 - 180 / Math.PI * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))) / 360];
+function wgsAusLV(E, N_) {   // LV95 → WGS84 (Näherung swisstopo, wie util.js wgs)
+  const yy = (E - 2600000) / 1e6, xx = (N_ - 1200000) / 1e6;
+  const l = 2.6779094 + 4.728982 * yy + 0.791484 * yy * xx + 0.1306 * yy * xx * xx - 0.0436 * yy * yy * yy;
+  const p = 16.9023892 + 3.238272 * xx - 0.270978 * yy * yy - 0.002528 * xx * xx - 0.0447 * yy * yy * xx - 0.0140 * xx * xx * xx;
+  return [l * 100 / 36, p * 100 / 36];
+}
+function lvAusWgs(lng, lat) {
+  const p = (lat * 3600 - 169028.66) / 10000, l = (lng * 3600 - 26782.5) / 10000;
+  return [2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3, 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3];
+}
+
+// ---- Strassenausstattung (wie /api/ausstattung, Kacheln 10 km LV95) ----
+let AUS_D = null, AUS_M = 0;
+function ausstattung() {
+  const f = path.join(DATA_DIR, "ausstattung.json");
+  try { const st = fs.statSync(f); if (st.mtimeMs !== AUS_M) { AUS_D = JSON.parse(fs.readFileSync(f, "utf8")); AUS_M = st.mtimeMs; } } catch { }
+  return AUS_D;
+}
+
+// ---- eine Kachel bauen ----
+async function bauen(x, y) {
+  const t0 = Date.now(), X0 = x / N, Y0 = y / N, ms = 1 / ERDUMFANG / Math.cos(latAusY(Y0) * Math.PI / 180), S = 1 / N / ms;   // Kachelbreite in m
+  const lokal = (mx, my) => [(mx - X0) / ms, (my - Y0) / ms];
+  // 1. Strassen aus 3 × 3 Vektorkacheln, jede auf ihre eigene Fläche geschnitten (ohne Puffer), dann an den Grenzen verbunden
+  const stuecke = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const tx = x + dx, ty = y + dy, buf = await vektorKachel(tx, ty); if (!buf || !buf.length) continue;
+    for (const L of mvt(buf)) { if (L.name !== "transportation") continue; const E = L.extent;
+      for (const F of L.features) { const p = F.props; if (F.typ !== 2 || !p.class || p.class === "rail" || p.class === "transit") continue;
+        const sig = p.class + "|" + (p.oneway === 1 ? 1 : 0) + "|" + (p.ramp === 1 ? 1 : 0) + "|" + (p.brunnel || "");
+        for (const lin of F.linien) for (const teil of schneiden(lin, E))
+          stuecke.push({ sig, p: { class: p.class, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel }, pts: teil.pts.map(([px, py]) => lokal((tx + px / E) / N, (ty + py / E) / N)), randA: teil.randA, randB: teil.randB });
+      }
+    }
+  }
+  const linien = verbinden(stuecke);
+  // 2. Gelände 3 × 3 (Ränder der Bänder reichen in die Nachbarn)
+  await DEM.vorbereiten(x - 1, y - 1, x + 1, y + 1);
+  const hoehe = q => DEM.hoeheMerc(X0 + q[0] * ms, Y0 + q[1] * ms);
+  // 3. Ausstattung aus den 10-km-Kacheln, die den Arbeitsbereich berühren
+  const AUS = { l: [], s: [], t: [], g: [], b: [] }, D = ausstattung();
+  if (D) {
+    const ecken = [[-EXT_RAND, -EXT_RAND], [S + EXT_RAND, -EXT_RAND], [-EXT_RAND, S + EXT_RAND], [S + EXT_RAND, S + EXT_RAND]].map(([a, b]) => { const mx = X0 + a * ms, my = Y0 + b * ms, lng = mx * 360 - 180; return lvAusWgs(lng, latAusY(my)); });
+    const kx = ecken.map(e => Math.floor((e[0] - 2480000) / 10000)), ky = ecken.map(e => Math.floor((1300000 - e[1]) / 10000));
+    const lv = (E, N_) => { const [lng, lat] = wgsAusLV(E, N_), [mx, my] = merc(lng, lat); return lokal(mx, my); };
+    const punkte = A => { const o = []; for (let i = 0; i + 1 < (A || []).length; i += 2) o.push(lv(A[i] / 10, A[i + 1] / 10)); return o; };
+    const linienA = L => (L || []).map(f => { let E = f[1] / 10, N_ = f[2] / 10; const P = [lv(E, N_)]; for (let i = 3; i + 1 < f.length; i += 2) { E += f[i] / 10; N_ += f[i + 1] / 10; P.push(lv(E, N_)); } return { c: f[0], P }; });
+    for (let a = Math.min(...kx); a <= Math.max(...kx); a++) for (let b = Math.min(...ky); b <= Math.max(...ky); b++) {
+      const d = D.k[a + "_" + b]; if (!d) continue;
+      AUS.l.push(...punkte(d.l)); AUS.s.push(...punkte(d.s)); AUS.t.push(...linienA(d.t)); AUS.g.push(...linienA(d.g)); AUS.b.push(...linienA(d.b));
+    }
+  }
+  // 4. bauen: Arbeitsbereich = Kachel + Rand, ausgegeben werden nur Flächen mit Mitte in der Kachel
+  const nah = (q, r = 0) => q[0] > -EXT_RAND - r && q[0] < S + EXT_RAND + r && q[1] > -EXT_RAND - r && q[1] < S + EXT_RAND + r;
+  const drin = (px, py) => px >= 0 && px < S && py >= 0 && py < S;
+  const it = bauStrassen({ linien, AUS, hoehe, nah, drin }); let r; while (!(r = it.next()).done); const { G, GR, lampen, zahl } = r.value;
+  // 5. Kachel schreiben
+  const roh = Buffer.from(kachelSchreiben({ v: KACHEL_V, z: Z, x, y, aus: D ? D.zeit : null, zahl, ms: Date.now() - t0, zeit: Date.now() }, [G, GR], lampen));
+  const gz = zlib.gzipSync(roh, { level: 6 }), f = path.join(ZIEL, x + "_" + y + ".bin.gz");
+  fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
+  return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl, ecken: G.nv + GR.nv };
+}
+
+// Linie auf die Kachelfläche [0, E]² schneiden; Teile mit Kennzeichen, ob ein Ende auf dem Kachelrand liegt
+function schneiden(lin, E) {
+  const aussen = q => q[0] < 0 || q[0] > E || q[1] < 0 || q[1] > E, teile = []; let cur = null;
+  const kante = (a, b) => {   // Liang-Barsky
+    let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
+    for (const [p, q] of [[-dx, a[0]], [dx, E - a[0]], [-dy, a[1]], [dy, E - a[1]]]) { if (p === 0) { if (q < 0) return null; continue; } const r = q / p; if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; } }
+    return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1], t0 > 0, t1 < 1];
+  };
+  for (let i = 1; i < lin.length; i++) {
+    const k = kante(lin[i - 1], lin[i]); if (!k) { if (cur) { teile.push(cur); cur = null; } continue; }
+    const [A, B, rein, raus] = k;
+    if (!cur || rein) { if (cur) teile.push(cur); cur = { pts: [A], randA: rein || (aussen(lin[i - 1]) ? true : A[0] === 0 || A[0] === E || A[1] === 0 || A[1] === E), randB: false }; }
+    cur.pts.push(B);
+    if (raus) { cur.randB = true; teile.push(cur); cur = null; }
+  }
+  if (cur) { const B = cur.pts[cur.pts.length - 1]; cur.randB = B[0] === 0 || B[0] === E || B[1] === 0 || B[1] === E; teile.push(cur); }
+  return teile.filter(t => t.pts.length > 1);
+}
+// Teile mit gleicher Art, deren Enden auf einem Kachelrand zusammenfallen (≤ 0,6 m), zu einer Linie verbinden
+function verbinden(stuecke) {
+  const R = .6, zelle = q => Math.floor(q[0] / R) + "," + Math.floor(q[1] / R), M = new Map();
+  stuecke.forEach((s, i) => { for (const e of [0, 1]) { if (!(e ? s.randB : s.randA)) continue; const q = e ? s.pts[s.pts.length - 1] : s.pts[0], k = zelle(q); if (!M.has(k)) M.set(k, []); M.get(k).push({ i, e, q }); } });
+  const partner = (i, e) => { const s = stuecke[i], q = e ? s.pts[s.pts.length - 1] : s.pts[0], [cx, cy] = [Math.floor(q[0] / R), Math.floor(q[1] / R)], kand = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of M.get((cx + a) + "," + (cy + b)) || []) if (o.i !== i && stuecke[o.i].sig === s.sig && Math.hypot(o.q[0] - q[0], o.q[1] - q[1]) <= R) kand.push(o);
+    return kand.length === 1 ? kand[0] : null; };
+  const benutzt = new Uint8Array(stuecke.length), aus = [];
+  for (let i = 0; i < stuecke.length; i++) { if (benutzt[i]) continue;
+    // zum Anfang der Kette zurücklaufen
+    let a = i, ea = 0, schutz = 0; for (;;) { const p = partner(a, ea); if (!p || p.i === i || benutzt[p.i] || ++schutz > 500) break; a = p.i; ea = 1 - p.e; }
+    // von dort vorwärts zusammensetzen
+    let pts = [], cur = a, rueck = ea === 1; schutz = 0;
+    for (;;) { benutzt[cur] = 1; const s = stuecke[cur], P = rueck ? [...s.pts].reverse() : s.pts; pts = pts.length ? pts.concat(P.slice(1)) : P.slice();
+      const p = partner(cur, rueck ? 0 : 1); if (!p || benutzt[p.i] || ++schutz > 500) break; cur = p.i; rueck = p.e === 1; }
+    aus.push({ pts, p: stuecke[a].p });
+  }
+  return aus;
+}
+
+parentPort.on("message", async ({ id, x, y }) => {
+  try { parentPort.postMessage({ id, ok: true, ...(await bauen(x, y)) }); }
+  catch (e) { parentPort.postMessage({ id, ok: false, fehler: e.message }); }
+});

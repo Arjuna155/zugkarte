@@ -11,13 +11,9 @@ const M_PX = 53560;
 const meter = m => ["interpolate", ["exponential", 2], ["zoom"], 10, m * 1024 / M_PX, 22, m * 4194304 / M_PX];
 // Strassen: Farben, Breiten (m) und Markierungen – auch für die Brücken in welt3d.js (gleicher Belag, gleiche Breite)
 // ein Asphaltton für alle Klassen: verschiedene Töne gaben an Einmündungen und Rastplätzen sichtbare Flicken
-export const STRASSENFARBE = { klein: "#85888b", haupt: "#85888b", autobahn: "#85888b", schotter: "#988f84", rand: "#b9b6ae", bankett: "#a9a79f", linie: "#edebe5" };
-export const STRASSENBREITE = { rail: 4.5, transit: 4.5, minor: 5.5, primary: 8, secondary: 8, tertiary: 8, motorway: 12, trunk: 12 };
-export const MARKE = { rand: 3.9, rampe: 2.5 };
-// Rampen (Ein-/Ausfahrten) haben einen Fahrstreifen, getrennte Richtungsfahrbahnen und Abbiegespuren von Hauptstrassen
-// ebenfalls: schmaler als die volle Strasse – sonst wird ein Anschluss zu einem Knäuel aus überbreiten Bändern
-export const RAMPE_BREITE = 6.5, EINBAHN_BREITE = 5;
-export const strassenBreite = (art, einweg, rampe) => (art === "motorway" || art === "trunk") ? (rampe ? RAMPE_BREITE : STRASSENBREITE[art]) : (["primary", "secondary", "tertiary"].includes(art) && einweg ? EINBAHN_BREITE : STRASSENBREITE[art]);
+// Farben/Breiten der Strassen: gemeinsam mit dem Server (fertige 3D-Strassenkacheln) in app/geteilt/strassen.mjs
+import { STRASSENFARBE, STRASSENBREITE, MARKE, RAMPE_BREITE, EINBAHN_BREITE, strassenBreite } from "../../../app/geteilt/strassen.mjs";
+export { STRASSENFARBE, STRASSENBREITE, MARKE, RAMPE_BREITE, EINBAHN_BREITE, strassenBreite };
 const meterX = (ausdruck, plus = 0) => ["interpolate", ["exponential", 2], ["zoom"], 10, ["*", ["+", ausdruck, plus], 1024 / M_PX], 22, ["*", ["+", ausdruck, plus], 4194304 / M_PX]];   // Autobahn: Randlinien ± 3,9 m von der Mitte der Fahrbahn
 const FARBE = {
   wiese: "#a3bd7c", wald: "#5b7a43", waldLicht: "#6f8c52", gebuesch: "#83a05f", park: "#9ec47a", rebe: "#a8b36c",

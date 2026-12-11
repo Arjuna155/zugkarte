@@ -10,7 +10,7 @@
 //               sollen sofort gelten)
 //  - Seite (/): zuerst Netz, sonst Speicher (offline)
 const V = "zk-sw-1";
-const C = { stat: "zk-stat-1", kach: "zk-kacheln-1", dat: "zk-daten-1", seite: "zk-seite-1", boden: "zk-boden-1" };   // zk-boden-1 schreibt die Seite (boden.js)
+const C = { stat: "zk-stat-1", kach: "zk-kacheln-1", dat: "zk-daten-1", seite: "zk-seite-1", boden: "zk-boden-1", d3: "zk-3d-1" };   // zk-boden-1 schreibt die Seite (boden.js)
 const TAG = 86400e3, KACHEL_ALTER = 30 * TAG, KACHEL_MAX = 80000;
 const LIVE = /^\/api\/(verspaetungen|wetter|verkehr|baustellen|zustand|status|ping|feedback|formation|sperrungen)|\/status$/;
 const ZERLEGT = { "/api/ausstattung": { max: 30, alter: 7 * TAG }, "/api/perrons": { max: 60, alter: 7 * TAG }, "/api/busse/fahrten": { max: 60, alter: 3 * 3600e3 } };
@@ -111,6 +111,8 @@ self.addEventListener("fetch", e => {
     if (p.startsWith("/lib/")) return e.respondWith(ausSpeicherSonstNetz(C.stat, req, TAG, x => e.waitUntil(x)));
     if (p.startsWith("/api/")) {
       if (LIVE.test(p)) return;
+      // fertige 3D-Kacheln des Servers (Fassung steht in der Adresse ?v=): aus dem Speicher, nach 7 Tagen im Hintergrund neu
+      if (/^\/api\/3d\/[a-z]+\/\d+\/\d+\/\d+$/.test(p)) return e.respondWith(ausSpeicherSonstNetz(C.d3, req, 7 * TAG, x => e.waitUntil(x)));
       if (ZERLEGT[p] && url.searchParams.get("k")) return e.respondWith(zerlegt(url, ZERLEGT[p]));
       if (VERSIONIERT.test(p)) return e.respondWith(netzZuerst(C.dat, req, 2500));
       return;
