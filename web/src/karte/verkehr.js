@@ -1,6 +1,7 @@
 // Verkehr auf Autobahnen und Autostrassen: Messwerte der Verkehrszähler (/api/verkehr, jede Minute vom Server).
-// Die Strassen kommen aus der Grundkarte (transportation class=motorway|trunk) für den sichtbaren Ausschnitt; jede
-// Strasse bekommt die Werte der nächsten Messstelle. Darauf fahren Autos und Lastwagen als Animation: so viele, wie
+// Die Fahrbahn-Ketten der ganzen Schweiz rechnet seit 11.12.2026 der Server (/api/3d/autobahn, app/geteilt/autobahn.mjs:
+// Punkte alle 10 m mit Höhe, Tunnel/Brücke, Nachfolger); hier wird nur noch ausgewählt, was im Bild liegt. Jede Strasse
+// bekommt die Werte der nächsten Messstelle. Darauf fahren Autos und Lastwagen als Animation: so viele, wie
 // laut Messung unterwegs sind (Fahrzeuge pro Stunde ÷ Geschwindigkeit = Fahrzeuge pro km), so schnell wie gemessen.
 // Herausgezoomt Punkte und farbige Verkehrslage (grün flüssig, orange zähflüssig, rot Stau), nah 3D-Fahrzeuge.
 import { K } from "./karte.js";
@@ -9,97 +10,57 @@ import { VOR_3D, TZ } from "./tageszeit.js";
 import { lichtAnmelden } from "./lichter.js";
 import { ebene } from "../ui/ebenen.js";
 import { S } from "../zustand.js";
-import { fc, istHandy, bildIn, nachLaden, quellMerkmale, beiRuhe, melde, an } from "../util.js";
+import { fc, istHandy, bildIn, nachLaden, beiRuhe, melde, an } from "../util.js";
+import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { deckHoehe } from "./decks.js";
 
 export const VK = { stellen: [], an: true, ketten: [], zeit: 0, fz: [], lage: f => lage(f) };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
 const N_MAX = istHandy() ? 1800 : 5000;
-let quelle = null, anker = null, ankerMs = 1, KID = 0;
+let anker = null, ankerMs = 1, NETZ = null, netzLaedt = false, STELLEN_R = null;
+const AUTOBAHN_V = 1;   // = AUTOBAHN_V in app/kacheln3d_werk.mjs
 
 async function laden() {
   try {
     const r = await fetch("/api/verkehr"); if (!r.ok) return; const j = await r.json(), f = j.felder;
     VK.stellen = j.stellen.map(a => { const o = {}; f.forEach((k, i) => o[k] = a[i]); return o; }); VK.zeit = j.zeit;
+    // Raster der Messstellen (Zellen 5 km) – die nächste Messstelle wird nur in den umliegenden Zellen gesucht
+    STELLEN_R = new Map(); for (const st of VK.stellen) { if (st.q === null || st.q === undefined) continue; const key = Math.floor(st.lon * 75500 / 5000) + "," + Math.floor(st.lat * 111000 / 5000); (STELLEN_R.get(key) || STELLEN_R.set(key, []).get(key)).push(st); }
     for (const k of VK.ketten) zuordnen(k); lageZeichnen(); fahrzeugeVerteilen();
   } catch (e) { }
 }
-function quelleSuchen(map) { for (const l of map.getStyle().layers) if (l["source-layer"] === "transportation") return l.source; return null; }
-
-// ---- Strassen aus der Grundkarte zu Ketten zusammensetzen (Kachelgrenzen schliessen) ----
-function bauen() {
-  const map = K.map; if (!quelle) quelle = quelleSuchen(map); if (!quelle) return;
+// ---- Autobahnnetz vom Server laden (einmal; der Service Worker speichert es) ----
+async function netzLaden() {
+  if (NETZ || netzLaedt) return; netzLaedt = true;
+  try {
+    const r = await fetch("/api/3d/autobahn?v=" + AUTOBAHN_V); if (!r.ok) { netzLaedt = false; if (r.status === 503) setTimeout(() => { netzLaden().then(bauen); }, 60000); return; }
+    const d = netzeLesen(await r.arrayBuffer()), K0 = d.kopf, P = d.netze.punkte, ketten = []; let o = 0;
+    for (const [n, bits, vor, vorR, rueck, rueckR] of K0.ketten) {
+      const x = new Float64Array(n), y = new Float64Array(n), cum = new Float64Array(n), z = new Float32Array(n), tun = new Uint8Array(n), fl = new Uint8Array(n);
+      for (let i = 0; i < n; i++, o++) { x[i] = (K0.X0 + P.pos[o * 3]) * K0.MS; y[i] = (K0.Y0 + P.pos[o * 3 + 1]) * K0.MS; z[i] = P.pos[o * 3 + 2]; fl[i] = P.mk.f[o]; tun[i] = fl[i] & 1; }
+      const ms = new maplibregl.MercatorCoordinate(x[n >> 1], y[n >> 1]).meterInMercatorCoordinateUnits();
+      for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) / ms;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (let i = 0; i < n; i++) { if (x[i] < x0) x0 = x[i]; if (x[i] > x1) x1 = x[i]; if (y[i] < y0) y0 = y[i]; if (y[i] > y1) y1 = y[i]; }
+      const k = { id: ketten.length + 1, x, y, cum, z, zOhne: Float32Array.from(z), tun, len: cum[n - 1], einweg: !!(bits & 1), rampe: !!(bits & 2), art: bits & 4 ? "trunk" : "motorway", box: [x0, y0, x1, y1], vorI: vor, vorR, rueckI: rueck, rueckR };
+      // [lng, lat, Tunnel, Brücke] je Punkt erst bei Bedarf rechnen (das ganze Netz auf einmal gäbe beim Laden einen Hänger)
+      let pts = null; Object.defineProperty(k, "pts", { get: () => pts || (pts = Array.from(x, (_, i) => { const ll = new maplibregl.MercatorCoordinate(x[i], y[i]).toLngLat(); return [ll.lng, ll.lat, (fl[i] & 1) === 1, (fl[i] & 2) === 2]; })) });
+      Object.defineProperty(k, "mitte", { get: () => k.pts[n >> 1] });
+      ketten.push(k);
+    }
+    for (const k of ketten) { k.vor = k.vorI >= 0 ? ketten[k.vorI] : null; k.rueck = k.rueckI >= 0 ? ketten[k.rueckI] : null; if (!k.vorR) k.vor = null; if (!k.rueckR) k.rueck = null; }
+    NETZ = ketten; VK.netz = ketten.length;
+  } catch (e) { netzLaedt = false; console.warn("Autobahnnetz", e); }
+}
+// ---- Ketten im Bild auswählen (statt sie wie früher nach jedem Verschieben aus den Kartenkacheln neu zu bauen) ----
+async function bauen() {
+  const map = K.map; if (!map) return;
   if (map.getZoom() < 8 || !VK.an) { VK.ketten = []; lageZeichnen(); fahrzeugeVerteilen(); return; }
+  if (!NETZ) { await netzLaden(); if (!NETZ) return; }
   anker = mc(map.getCenter()); ankerMs = anker.meterInMercatorCoordinateUnits();
-  const feats = quellMerkmale(map, quelle, "transportation"), gesehen = new Set(), stuecke = [];
-  const Tr = map.getTerrain(), ex = Tr ? Tr.exaggeration || 1 : 0;
-  for (const f of feats) {
-    const p = f.properties; if (p.class !== "motorway" && p.class !== "trunk") continue;
-    const linien = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
-    for (const ll of linien) {
-      if (ll.length < 2) continue;
-      const key = ll.map(q => q[0].toFixed(5) + "," + q[1].toFixed(5)).join(";"); if (gesehen.has(key)) continue; gesehen.add(key);
-      stuecke.push({ ll, einweg: p.oneway === 1 || p.oneway === "1", rampe: p.ramp === 1 || p.ramp === "1", tun: p.brunnel === "tunnel", bru: p.brunnel === "bridge", art: p.class });
-    }
-  }
-  // Ketten aus einer Punktwolke: jedes Stück alle 10 m abtasten, doppelte Punkte (Kachelränder, gröbere Kacheln) weglassen,
-  // dann von Punkt zu Punkt in Fahrtrichtung weiterlaufen. So entstehen durchgehende Fahrbahnen über alle Kachelgrenzen.
-  const c0 = map.getCenter(), kx = Math.cos(c0.lat * Math.PI / 180) * 111320, ky = 110574, ZE = 6;
-  const P = [], gitter = new Map(), gk = (x, y) => Math.floor(x / ZE) + "," + Math.floor(y / ZE);
-  const nahe = (x, y, r, fn) => { const a = Math.floor((x - r) / ZE), b = Math.floor((x + r) / ZE), c = Math.floor((y - r) / ZE), d = Math.floor((y + r) / ZE);
-    for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const q of gitter.get(i + "," + j) || []) fn(q); };
-  // genauere Stücke zuerst (mehr Punkte je km = feinere Kachel), gröbere Kacheln fallen dann als doppelt weg
-  const dichte = st => { let m = 0; for (let i = 1; i < st.ll.length; i++) m += Math.hypot((st.ll[i][0] - st.ll[i - 1][0]) * 75500, (st.ll[i][1] - st.ll[i - 1][1]) * 111000); return st.ll.length / Math.max(1, m); };
-  for (const st of stuecke) st.d = dichte(st); stuecke.sort((u, v) => v.d - u.d);
-  for (const st of stuecke) {
-    const q = st.ll.map(p => [(p[0] - c0.lng) * kx, (p[1] - c0.lat) * ky]);
-    for (let i = 1; i < q.length; i++) {
-      const ax = q[i - 1][0], ay = q[i - 1][1], ex = q[i][0] - ax, ey = q[i][1] - ay, l = Math.hypot(ex, ey); if (l < .01) continue;
-      const dx = ex / l, dy = ey / l;
-      for (let t = 0; t < l; t += 10) {
-        const x = ax + dx * t, y = ay + dy * t; let doppelt = false;
-        nahe(x, y, 6, o => { if (!doppelt && Math.hypot(o.x - x, o.y - y) < 6 && Math.abs(o.dx * dx + o.dy * dy) > .8 && (!st.einweg || o.dx * dx + o.dy * dy > 0)) doppelt = true; });
-        if (doppelt) continue;
-        const o = { x, y, dx, dy, st, frei: true }; P.push(o); const key = gk(x, y); (gitter.get(key) || gitter.set(key, []).get(key)).push(o);
-      }
-    }
-  }
-  // nächster Punkt in Richtung (dx, dy): 4–16 m voraus, höchstens 3.5 m seitlich, gleiche Art
-  const naechster = (o, dx, dy, nurFrei) => { let best = null, bw = 1e9;
-    nahe(o.x + dx * 10, o.y + dy * 10, 9, q => { if (q === o || (nurFrei && !q.frei) || q.st.einweg !== o.st.einweg || q.st.rampe !== o.st.rampe) return;
-      const vx = q.x - o.x, vy = q.y - o.y, vor = vx * dx + vy * dy, seit = Math.abs(-vx * dy + vy * dx); if (vor < 4 || vor > 16 || seit > 3.5) return;
-      const ausr = q.dx * dx + q.dy * dy; if (o.st.einweg ? ausr < .7 : Math.abs(ausr) < .7) return;
-      const w = vor + seit * 3; if (w < bw) { bw = w; best = q; } });
-    return best; };
-  const ketten = [];
-  for (const start of P) {
-    if (!start.frei) continue; start.frei = false;
-    let vorw = [start], d = [start.dx, start.dy], cur = start;
-    for (let g = 0; g < 400; g++) { const n = naechster(cur, d[0], d[1], true); if (!n) break; n.frei = false; const s2 = n.dx * d[0] + n.dy * d[1] < 0 ? -1 : 1; d = [n.dx * s2, n.dy * s2]; vorw.push(n); cur = n; }
-    let rueckw = []; d = [-start.dx, -start.dy]; cur = start;
-    if (vorw.length < 400) for (let g = 0; g < 400 - vorw.length; g++) { const n = naechster(cur, d[0], d[1], true); if (!n) break; n.frei = false; const s2 = n.dx * d[0] + n.dy * d[1] < 0 ? -1 : 1; d = [n.dx * s2, n.dy * s2]; rueckw.push(n); cur = n; }
-    const kette = rueckw.reverse().concat(vorw); if (kette.length < 4) continue;
-    const st = start.st, pts = kette.map(o => [c0.lng + o.x / kx, c0.lat + o.y / ky, o.st.tun, o.st.bru]);
-    const n = pts.length, x = new Float64Array(n), y = new Float64Array(n), cum = new Float64Array(n), z = new Float32Array(n), tun = new Uint8Array(n);
-    for (let i = 0; i < n; i++) { const m = mc([pts[i][0], pts[i][1]]); x[i] = m.x; y[i] = m.y; tun[i] = pts[i][2] ? 1 : 0; if (i) cum[i] = cum[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) / ankerMs;
-      const e = ex ? map.queryTerrainElevation([pts[i][0], pts[i][1]]) : 0; z[i] = e === null || e === undefined ? NaN : e; }
-    for (let i = 0; i < n; i++) if (isNaN(z[i])) z[i] = i ? z[i - 1] : 0;
-    for (let i = n - 2; i >= 0; i--) if (isNaN(z[i])) z[i] = z[i + 1];
-    for (let i = 0; i < n;) { if (!pts[i][3]) { i++; continue; } let j = i; while (j + 1 < n && pts[j + 1][3]) j++; const a = z[Math.max(0, i - 1)], b = z[Math.min(n - 1, j + 1)];
-      for (let q = i; q <= j; q++) z[q] = Math.max(z[q], a + (b - a) * (q - i + 1) / (j - i + 2)); i = j + 1; }
-    const k = { id: ++KID, pts, x, y, cum, z, zOhne: Float32Array.from(z), tun, len: cum[n - 1], einweg: st.einweg, rampe: st.rampe, art: st.art, mitte: pts[n >> 1], erst: kette[0], letzt: kette[n - 1] };
-    for (const o of kette) o.k = k;
-    ketten.push(k);
-  }
-  // Nachfolger: am Kettenende den nächsten Punkt in Fahrtrichtung suchen (auch auf bereits vergebenen Punkten)
-  for (const k of ketten) {
-    const n = k.pts.length, dEx = (k.x[n - 1] - k.x[n - 2]), dEy = (k.y[n - 1] - k.y[n - 2]);
-    const ende = (o, dx, dy) => { const l = Math.hypot(dx, dy) || 1, q = naechster(o, dx / l, -dy / l, false); return q && q.k && q.k !== k ? q : null; };   // Mercator-y nach Süden, lokale y nach Norden
-    const qv = ende(k.letzt, dEx, dEy); k.vor = qv ? qv.k : null; k.vorR = qv && qv === qv.k.erst ? 1 : qv && qv === qv.k.letzt ? -1 : 0; if (!k.vorR) k.vor = null;
-    const dAx = (k.x[0] - k.x[1]), dAy = (k.y[0] - k.y[1]);
-    const qr = !k.einweg ? ende(k.erst, dAx, dAy) : null; k.rueck = qr ? qr.k : null; k.rueckR = qr && qr === qr.k.letzt ? -1 : qr && qr === qr.k.erst ? 1 : 0; if (!k.rueckR) k.rueck = null;
-  }
-  VK.ketten = ketten; for (const k of ketten) zuordnen(k); deckHoehen(); lageZeichnen(); fahrzeugeVerteilen(); melde("verkehrKetten");
+  const b = map.getBounds(), A = mc(b.getNorthWest()), B = mc(b.getSouthEast()), rx = (B.x - A.x) * .2, ry = (B.y - A.y) * .2, x0 = A.x - rx, x1 = B.x + rx, y0 = A.y - ry, y1 = B.y + ry;
+  const alt = new Set(VK.ketten), neu = [];
+  for (const k of NETZ) { if (k.box[2] < x0 || k.box[0] > x1 || k.box[3] < y0 || k.box[1] > y1) continue; neu.push(k); if (!alt.has(k) || !k.qa) zuordnen(k); }
+  VK.ketten = neu; deckHoehen(); lageZeichnen(); fahrzeugeVerteilen(); melde("verkehrKetten");
 }
 // Auf gebauten 3D-Brücken die Höhe der Fahrbahn übernehmen (vorher gerade von Ende zu Ende gerechnet → Autos fuhren neben
 // der Brückenhöhe). Läuft nach jedem Aufbau der Ketten und der Brücken (Ereignis «decks»).
@@ -114,7 +75,8 @@ function zuordnen(k) {
   k.qa = new Float32Array(n); k.va = new Float32Array(n); k.lkwa = new Float32Array(n); k.lagea = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const p = k.pts[i]; let best = null, bd = 15000;
-    for (const s of VK.stellen) { const d = Math.hypot((s.lon - p[0]) * 75500, (s.lat - p[1]) * 111000); if (d < bd && s.q !== null) { bd = d; best = s; } }
+    if (STELLEN_R) { const cx = Math.floor(p[0] * 75500 / 5000), cy = Math.floor(p[1] * 111000 / 5000);
+      for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) for (const s of STELLEN_R.get((cx + dx) + "," + (cy + dy)) || []) { const d = Math.hypot((s.lon - p[0]) * 75500, (s.lat - p[1]) * 111000); if (d < bd) { bd = d; best = s; } } }
     k.qa[i] = (best ? best.q : 1400) * faktor; k.va[i] = best && best.v ? Math.max(5, best.v) : k.rampe ? 60 : 100; k.lkwa[i] = best ? best.lkw || .08 : .08; k.lagea[i] = best && bd < 6000 && best.v ? best.v : NaN;
   }
   let n0 = 0; for (let i = 1; i < n; i++) n0 += ((k.qa[i - 1] + k.qa[i]) / 4) / ((k.va[i - 1] + k.va[i]) / 2) * (k.cum[i] - k.cum[i - 1]) / 1000;
@@ -278,8 +240,8 @@ export function verkehrStarten() {
     "line-color": ["case", [">=", ["get", "v"], 70], "#2f9e44", [">=", ["get", "v"], 40], "#f08c00", "#e03131"],
     "line-width": ["interpolate", ["linear"], ["zoom"], 7, 2, 12, 4, 15, 7], "line-opacity": ["interpolate", ["linear"], ["zoom"], 7, .85, 13, .55, 15, .35] } }, vor);
   ladeThree().then(() => { try { map.addLayer(ebene3d(), VOR_3D()); } catch (e) { console.error(e); } });
-  const neu = () => nachLaden(map, "verkehr", bauen, 300, 7);
-  beiRuhe(map, neu); map.on("sourcedata", e => { if (quelle && e.sourceId === quelle && e.isSourceLoaded) neu(); }); neu();
+  const neu = () => nachLaden(map, "verkehr", bauen, 150, 2);
+  beiRuhe(map, neu); neu();
   ebene({ id: "verkehr", name: "Verkehr (Autobahn)", an: true, setze: an => { VK.an = an; K.verkehrAus = !an; if (map.getLayer("verkehr-lage")) map.setLayoutProperty("verkehr-lage", "visibility", an && K.linienAn ? "visible" : "none"); neu(); map.triggerRepaint(); } });
   laden(); setInterval(laden, 60000);
 }

@@ -112,7 +112,7 @@ self.addEventListener("fetch", e => {
     if (p.startsWith("/api/")) {
       if (LIVE.test(p)) return;
       // fertige 3D-Kacheln des Servers (Fassung steht in der Adresse ?v=): aus dem Speicher, nach 7 Tagen im Hintergrund neu
-      if (/^\/api\/3d\/[a-z]+\/\d+\/\d+\/\d+$/.test(p)) return e.respondWith(ausSpeicherSonstNetz(C.d3, req, 7 * TAG, x => e.waitUntil(x)));
+      if (/^\/api\/3d\/([a-z]+\/\d+\/\d+\/\d+|autobahn)$/.test(p)) return e.respondWith(ausSpeicherSonstNetz(C.d3, req, 7 * TAG, x => e.waitUntil(x)));
       if (ZERLEGT[p] && url.searchParams.get("k")) return e.respondWith(zerlegt(url, ZERLEGT[p]));
       if (VERSIONIERT.test(p)) return e.respondWith(netzZuerst(C.dat, req, 2500));
       return;

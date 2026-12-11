@@ -414,6 +414,11 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/wetter/status") return json(req, res, 200, WE.status());
   if (url.pathname === "/api/verkehr") { const gz = VK.gz(); if (!gz) return json(req, res, 404, { fehler: "Noch keine Verkehrsdaten" }); return json(req, res, 200, gzOk(req) ? null : JSON.parse(zlib.gunzipSync(gz)), gz); }
   if (url.pathname === "/api/3d/status") return json(req, res, 200, K3.status());
+  if (url.pathname === "/api/3d/autobahn") {   // Autobahnnetz der ganzen Schweiz (Binär, gzip)
+    const b = await K3.autobahn();
+    if (!b) { res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8", "Retry-After": "60" }); return res.end("wird gebaut"); }
+    res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Encoding": "gzip", "Cache-Control": "public, max-age=3600" }); return res.end(b);
+  }
   { const m = /^\/api\/3d\/(strassen|daecher|baeume|bauwerke|fahrleitung)\/14\/(\d{1,5})\/(\d{1,5})$/.exec(url.pathname);   // fertige 3D-Kachel (Binär, gzip)
     if (m) { const b = await K3.kachel(m[1], +m[2], +m[3]);
       if (b === null) return json(req, res, 404, { fehler: "ausserhalb der Schweiz" });

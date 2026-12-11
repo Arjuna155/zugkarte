@@ -13,10 +13,12 @@ import { netzeSchreiben, Netz } from "./geteilt/netze.mjs";
 import { baeumeInKachel, artIndex, ZELLE, hash as hashB } from "./geteilt/baeume.mjs";
 import { bauBauwerke, decksNetz, BW_TAFEL, deckIndex } from "./geteilt/bauwerke.mjs";
 import { bauFahrleitung, FL_TAFEL } from "./geteilt/fahrleitung.mjs";
+import { bauNetz, hoehenSetzen, netzSchreibbar, MS as MS_AB, ARTEN_AB } from "./geteilt/autobahn.mjs";
 export const DAECHER_V = 1;   // auch in app/kacheln3d.js
 export const BAEUME_V = 1;    // auch in app/kacheln3d.js und web/src/karte/baeume.js
 export const BAUWERKE_V = 1;  // auch in app/kacheln3d.js und web/src/karte/welt3d.js
 export const FAHRLEITUNG_V = 1;   // auch in app/kacheln3d.js und web/src/karte/fahrleitung.js
+export const AUTOBAHN_V = 1;      // auch in app/kacheln3d.js und web/src/karte/verkehr.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
@@ -244,6 +246,38 @@ async function bauenFahrleitung(x, y) {
   return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
 }
 
+// ---- Autobahnnetz der ganzen Schweiz (eine Datei): Linien aus allen Kacheln der Schweiz, über die Grenzen verbunden ----
+async function bauenAutobahn() {
+  const t0 = Date.now(), ZEILEN = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "geteilt", "ch_kacheln14.json"), "utf8")).zeilen;
+  let kacheln = []; for (const [y, R] of Object.entries(ZEILEN)) for (const [a, b] of R) for (let x = a; x <= b; x++) kacheln.push([x, +y]);
+  if (process.env.ZK_AB_KACHELN) { const [x0, y0, x1, y1] = process.env.ZK_AB_KACHELN.split(",").map(Number); kacheln = kacheln.filter(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1); }   // nur zum Testen
+  const stuecke = []; let fehlt = 0;
+  for (const [tx, ty] of kacheln) {
+    let buf; try { buf = await vektorKachel(tx, ty); } catch { fehlt++; continue; } if (!buf || !buf.length) continue;
+    for (const L of mvt(buf)) { if (L.name !== "transportation") continue; const E = L.extent;
+      for (const F of L.features) { const p = F.props; if (F.typ !== 2 || !ARTEN_AB.includes(p.class)) continue;
+        const sig = p.class + "|" + (p.oneway === 1 ? 1 : 0) + "|" + (p.ramp === 1 ? 1 : 0) + "|" + (p.brunnel || "");
+        for (const lin of F.linien) for (const teil of schneiden(lin, E))
+          stuecke.push({ sig, p: { class: p.class, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel }, pts: teil.pts.map(([px, py]) => [(tx + px / E) / N / MS_AB, (ty + py / E) / N / MS_AB]), randA: teil.randA, randB: teil.randB });
+      }
+    }
+  }
+  const linien = verbinden(stuecke);
+  const it = bauNetz(linien); let r; while (!(r = it.next()).done); const ketten = r.value;
+  // Gelände: Punkte nach z14-Kachel geordnet abarbeiten (der DEM-Speicher hält nur 48 Kacheln), dann Lücken und Brücken
+  const nachKachel = new Map();
+  for (const k of ketten) for (const o of k.P) { const key = Math.floor(o.x * MS_AB * N) + "/" + Math.floor(o.y * MS_AB * N); (nachKachel.get(key) || nachKachel.set(key, []).get(key)).push(o); }
+  const liste = [...nachKachel.keys()].map(k => k.split("/").map(Number)).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  for (const [tx, ty] of liste) { try { await DEM.vorbereiten(tx, ty, tx, ty); } catch { } for (const o of nachKachel.get(tx + "/" + ty)) o.h = DEM.hoeheMerc(o.x * MS_AB, o.y * MS_AB); }
+  hoehenSetzen(ketten, o => o.h);
+  let X0 = Infinity, Y0 = Infinity; for (const k of ketten) for (const o of k.P) { if (o.x < X0) X0 = o.x; if (o.y < Y0) Y0 = o.y; } X0 = Math.floor(X0); Y0 = Math.floor(Y0);
+  const { netz, tab } = netzSchreibbar(ketten, X0, Y0), punkte = tab.reduce((a, t) => a + t[0], 0);
+  const roh = Buffer.from(netzeSchreiben({ v: AUTOBAHN_V, MS: MS_AB, X0, Y0, ketten: tab, zahl: { ketten: ketten.length, punkte, fehlendeKacheln: fehlt }, ms: Date.now() - t0, zeit: Date.now() }, [netz]));
+  const gz = zlib.gzipSync(roh, { level: 9 }), dir = path.join(DATA_DIR, "3d", "autobahn", "v" + AUTOBAHN_V); fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, "netz.bin.gz"); fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
+  return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl: { ketten: ketten.length, punkte, fehlendeKacheln: fehlt } };
+}
+
 // Linie auf die Kachelfläche [0, E]² schneiden; Teile mit Kennzeichen, ob ein Ende auf dem Kachelrand liegt
 function schneiden(lin, E) {
   const aussen = q => q[0] < 0 || q[0] > E || q[1] < 0 || q[1] > E, teile = []; let cur = null;
@@ -283,6 +317,6 @@ function verbinden(stuecke) {
 }
 
 parentPort.on("message", async ({ id, art, x, y }) => {
-  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : art === "bauwerke" ? bauenBauwerke : art === "fahrleitung" ? bauenFahrleitung : bauen)(x, y)) }); }
+  try { parentPort.postMessage({ id, ok: true, ...(await (art === "daecher" ? bauenDaecher : art === "baeume" ? bauenBaeume : art === "bauwerke" ? bauenBauwerke : art === "fahrleitung" ? bauenFahrleitung : art === "autobahn" ? bauenAutobahn : bauen)(x, y)) }); }
   catch (e) { parentPort.postMessage({ id, ok: false, fehler: e.message }); }
 });

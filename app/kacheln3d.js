@@ -48,7 +48,7 @@ function start({ DATA_DIR, log }) {
       const k = schlange.shift(), [a, xs, ys] = k.split("/"), x = +xs, y = +ys;
       if (!werk) werkStarten();
       const id = naechsteId++, r = await new Promise(ok => { offen.set(id, ok); werk.postMessage({ id, art: a, x, y }); });
-      const w = laeuft.get(k); laeuft.delete(k); const s = st[a];
+      const w = laeuft.get(k); laeuft.delete(k); const s = st[a] || (st[a] = { gebaut: 0, fehler: 0, letzterFehler: null, msSumme: 0, bytes: 0 });
       if (r.ok) { s.gebaut++; s.msSumme += r.ms; s.bytes += r.groesse; } else { s.fehler++; s.letzterFehler = x + "/" + y + ": " + r.fehler; log("3D-Kachel", k, r.fehler); }
       for (const fn of w || []) fn(r.ok);
       await new Promise(o => setImmediate(o));
@@ -83,10 +83,21 @@ function start({ DATA_DIR, log }) {
       Promise.all(L.map(([x, y]) => bestellen(a, x, y, false).then(() => s.offen--))).then(() => { s.hintergrund = "fertig"; log("3D-Kacheln " + a + ": Hintergrund fertig (" + L.length + " neu)"); });
     }
   }, +(process.env.ZK_3D_START_MS || 5 * 60e3)).unref();
+  // Autobahnnetz der ganzen Schweiz (eine Datei, für den Verkehr): neu, wenn es fehlt oder älter als 30 Tage ist
+  const AB_V = 1, abDatei = path.join(DATA_DIR, "3d", "autobahn", "v" + AB_V, "netz.bin.gz");   // AB_V = AUTOBAHN_V in kacheln3d_werk.mjs
+  const abAlt = () => { try { return Date.now() - fs.statSync(abDatei).mtimeMs > 30 * 86400e3; } catch { return true; } };
+  async function autobahn() {
+    let da = false; try { fs.statSync(abDatei); da = true; } catch { }
+    if (abAlt()) bestellen("autobahn", 0, 0, !da);
+    if (!da) return undefined; return fs.readFileSync(abDatei);
+  }
+  setTimeout(() => { if (abAlt()) bestellen("autobahn", 0, 0, false); }, +(process.env.ZK_3D_START_MS || 5 * 60e3) / 2).unref();
   return {
+    autobahn,
     kachel,
     status: () => {
       const o = { warteschlange: schlange.length, kachelnSchweiz: chListe().length };
+      try { const t = fs.statSync(abDatei); o.autobahn = { stand: new Date(t.mtimeMs).toISOString(), kb: Math.round(t.size / 1024), ...(st.autobahn ? { ms: st.autobahn.msSumme, fehler: st.autobahn.letzterFehler } : {}) }; } catch { o.autobahn = { stand: null, ...(st.autobahn ? { fehler: st.autobahn.letzterFehler } : {}) }; }
       for (const a in ARTEN) { const s = st[a]; let auf = 0; try { auf = fs.readdirSync(DIR(a)).filter(f => f.endsWith(".bin.gz")).length; } catch { }
         o[a] = { version: ARTEN[a].v, kachelnAufPlatte: auf, gebaut: s.gebaut, fehler: s.fehler, letzterFehler: s.letzterFehler, msJeKachel: s.gebaut ? Math.round(s.msSumme / s.gebaut) : null, kbJeKachel: s.gebaut ? Math.round(s.bytes / s.gebaut / 1024) : null, hintergrund: s.hintergrund, nochOffen: s.offen }; }
       return o;
