@@ -29,7 +29,7 @@ async function laden() {
     const roh = j.stellen.map(a => { const o = {}; f.forEach((k, i) => o[k] = a[i]); return o; }), G = new Map();
     for (const st of roh) { const m = /^(.*)\.\d+$/.exec(st.id), id = m ? m[1] : st.id; let g = G.get(id); if (!g) G.set(id, g = { id, lat: 0, lon: 0, n: 0, q: 0, qv: 0, v: 0, lkw: 0, gemessen: 0 });
       g.lat += st.lat; g.lon += st.lon; g.n++; if (st.q == null || (st.q === 0 && st.v == null)) continue;
-      g.gemessen++; g.q += st.q; g.lkw += (st.lkw || 0) * st.q; if (st.v != null && st.q > 0) { g.qv += st.q; g.v += st.v * st.q; } }
+      g.gemessen++; g.q += st.q; g.lkw += (st.lkw > .4 ? .08 : st.lkw || .08) * st.q;   /* Server zählt bei den meisten Streifen alles als Lastwagen (lkw = 1) → unglaubwürdig, 8 % */ if (st.v != null && st.q > 0) { g.qv += st.q; g.v += st.v * st.q; } }
     const alt = new Map(VK.stellen.map(st => [st.id, st]));
     VK.stellen = [...G.values()].map(g => { const o = { id: g.id, lat: g.lat / g.n, lon: g.lon / g.n, q: null, v: null, lkw: .08 };
       if (g.gemessen) { o.q = g.q; o.v = g.qv ? g.v / g.qv : null; o.lkw = g.q ? g.lkw / g.q : .08; }
