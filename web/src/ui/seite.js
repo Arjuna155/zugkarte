@@ -128,10 +128,18 @@ function seitenleiste() {
   const seite = auf => { $("side").classList.toggle("zu", !auf); $("sideToggle").setAttribute("aria-expanded", auf); $("sideToggle").textContent = auf ? "Details ausblenden" : "Details anzeigen"; setTimeout(() => K.map && K.map.resize(), 250); };
   $("sideToggle").onclick = () => seite($("side").classList.contains("zu"));
   if (istHandy()) seite(false);
+  // Computer: ganze Seitenleiste ein- und ausblenden (Wahl bleibt gespeichert)
+  const main = $("side").parentElement, knopf = $("seitenKnopf");
+  const breit = auf => { main.classList.toggle("ohneSeite", !auf); knopf.setAttribute("aria-expanded", auf); $("seitenTxt").textContent = auf ? "Seitenleiste ausblenden" : "Seitenleiste einblenden";
+    try { localStorage.setItem("zk_seite", auf ? "1" : "0"); } catch (e) { } if (K.map) K.map.resize(); };
+  knopf.onclick = () => breit(main.classList.contains("ohneSeite"));
+  let gespeichert = null; try { gespeichert = localStorage.getItem("zk_seite"); } catch (e) { }
+  if (gespeichert === "0" && !istHandy()) breit(false);
   let letzte = null;
   new MutationObserver(() => {
     const c = $("detail").querySelector(".card"); if (!c) return; if ($("side").classList.contains("zu")) seite(true);
     const h = c.querySelector("h2"), t = h ? h.textContent : "";
+    if (t !== letzte && main.classList.contains("ohneSeite")) breit(true);   // neue Auswahl → Details zeigen (nicht bei jeder Auffrischung)
     if (t !== letzte && istHandy()) { const sd = $("side"); sd.scrollTop += $("detail").getBoundingClientRect().top - sd.getBoundingClientRect().top - 8; } letzte = t;
   }).observe($("detail"), { childList: true });
 }
