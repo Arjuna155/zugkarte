@@ -102,7 +102,7 @@ export function wetterStarten() {
   });
   // Zeiger/Hinweis über der allgemeinen Abfrage in karte.js (mouseenter je Ebene fragt bei jeder Mausbewegung ab)
   ebene({ id: "wetter", name: "Wetter (Regen, Schnee, Nebel)", an: true, setze: an => { WE.an = an; himmel(true); map.triggerRepaint(); } });
-  ebene({ id: "wetterstationen", name: "Wetterstationen (Messwerte)", an: false, setze: an => { WE.stationenAn = an; stationenSichtbar(an); } });
+  WE.stationenAn = false; stationenSichtbar(false);   // Messwerte der Stationen seit 12.12.2026 nicht mehr zeigbar (Arjuna: Wetter nur grafisch)
   wetter3dStarten();
   laden(); setInterval(laden, 5 * 60000);
   setInterval(lageBeiMitte, 2000);

@@ -174,8 +174,9 @@ function karteBauen(stil) {
       setTimeout(() => { map.resize(); if (!K.ortFest) map.fitBounds(CH_BOX, { padding: 20, duration: 0 }); }, 300);   // Seitenleiste ist inzwischen zugeklappt
     }
     ebene({ id: "busse", name: "Busse (beim Hineinzoomen)", an: true, setze: an => { BUS.an = an; for (const l of ["bushalte", "bushalte-l"]) if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", an ? "visible" : "none"); } });
-    // Kartenlinien (Bahnnetz, Tram, Schiff, Bergbahn, Verkehrslage): standardmässig aus – die Grundkarte ist eine Landschaft
-    ebene({ id: "strecken", name: "Kartenlinien (Bahn, Tram, Schiff, Verkehrslage)", an: false, setze: an => { K.linienAn = an; for (const l of ["bahn", "bahn-tunnel", "tram", "schiff", "bergbahn", "bergbahn-fun", "verkehr-lage"]) if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", an && (l !== "verkehr-lage" || !K.verkehrAus) ? "visible" : "none"); } });
+    // Kartenlinien (Bahnnetz, Tram, Schiff, Bergbahn, Verkehrslage): seit 12.12.2026 ganz weg (Arjuna) – die Grundkarte ist eine
+    // Landschaft. Die Ebenen bleiben im Stil (Hervorhebung einer gewählten Strecke), sind aber immer ausgeblendet.
+    K.linienAn = false; for (const l of ["bahn", "bahn-tunnel", "tram", "schiff", "bergbahn", "bergbahn-fun", "verkehr-lage"]) if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", "none");
     K.bereit = true; setze3d(K.mit3d); kartenAuswahl(); sperrenKarte(); melde("karte");
   });
   an("sperren", sperrenKarte);

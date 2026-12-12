@@ -122,7 +122,7 @@ export function schattenStarten() {
     const c = mc(map.getCenter()), ms = c.meterInMercatorCoordinateUnits();
     if (!schicht.o || Math.hypot(c.x - schicht.o.x, c.y - schicht.o.y) / ms > W * .35 || Math.abs(map.getZoom() - schicht.zoom) > 1.5) { if (!schicht.bodenBauen(map)) setTimeout(neu, 1500); map.triggerRepaint(); }
   };
-  SCHATTEN.an = !istHandy();
+  SCHATTEN.an = true;   // seit 12.12.2026 immer an (Arjuna)
   ebene({ id: "schatten", name: "Schatten (nah)", an: SCHATTEN.an, setze: an => { SCHATTEN.an = an; if (!an) SCHATTEN.werfer.clear(); neu(); map.triggerRepaint(); } });
   let demT = null;   // neue Höhenkacheln: Empfänger-Netz neu, aber höchstens alle 1,5 s
   beiRuhe(map, neu); map.on("terrain", neu); map.on("sourcedata", e => { if (e.sourceId === "dem" && e.isSourceLoaded && schicht && schicht.o && !demT) demT = setTimeout(() => { demT = null; if (schicht.o) { schicht.o = null; neu(); } }, 1500); });
