@@ -23,7 +23,20 @@ const AUTOBAHN_V = 1;   // = AUTOBAHN_V in app/kacheln3d_werk.mjs
 async function laden() {
   try {
     const r = await fetch("/api/verkehr"); if (!r.ok) return; const j = await r.json(), f = j.felder;
-    VK.stellen = j.stellen.map(a => { const o = {}; f.forEach((k, i) => o[k] = a[i]); return o; }); VK.zeit = j.zeit;
+    // Der Server liefert je Fahrstreifen eine Zeile (CH:0240.01 … .08, Minutenwerte, 0 ohne Tempo = kein Messwert).
+    // Hier je Messquerschnitt zusammenzählen (beide Richtungen) und über die Minuten glätten – vorher nahm jede Strasse
+    // den Wert des nächsten einzelnen Streifens (oft ein leerer Randstreifen mit 0) → kaum oder keine Autos.
+    const roh = j.stellen.map(a => { const o = {}; f.forEach((k, i) => o[k] = a[i]); return o; }), G = new Map();
+    for (const st of roh) { const m = /^(.*)\.\d+$/.exec(st.id), id = m ? m[1] : st.id; let g = G.get(id); if (!g) G.set(id, g = { id, lat: 0, lon: 0, n: 0, q: 0, qv: 0, v: 0, lkw: 0, gemessen: 0 });
+      g.lat += st.lat; g.lon += st.lon; g.n++; if (st.q == null || (st.q === 0 && st.v == null)) continue;
+      g.gemessen++; g.q += st.q; g.lkw += (st.lkw || 0) * st.q; if (st.v != null && st.q > 0) { g.qv += st.q; g.v += st.v * st.q; } }
+    const alt = new Map(VK.stellen.map(st => [st.id, st]));
+    VK.stellen = [...G.values()].map(g => { const o = { id: g.id, lat: g.lat / g.n, lon: g.lon / g.n, q: null, v: null, lkw: .08 };
+      if (g.gemessen) { o.q = g.q; o.v = g.qv ? g.v / g.qv : null; o.lkw = g.q ? g.lkw / g.q : .08; }
+      const a = alt.get(g.id);   // glätten: Minutenwerte schwanken stark (60 Fahrzeuge/h = 1 Fahrzeug in der Minute)
+      if (a && a.q != null) { if (o.q == null) { o.q = a.q; o.v = a.v; } else { o.q = a.q * .7 + o.q * .3; if (a.v != null && o.v != null) o.v = a.v * .7 + o.v * .3; else o.v = o.v ?? a.v; } }
+      return o; });
+    VK.zeit = j.zeit;
     // Raster der Messstellen (Zellen 5 km) – die nächste Messstelle wird nur in den umliegenden Zellen gesucht
     STELLEN_R = new Map(); for (const st of VK.stellen) { if (st.q === null || st.q === undefined) continue; const key = Math.floor(st.lon * 75500 / 5000) + "," + Math.floor(st.lat * 111000 / 5000); (STELLEN_R.get(key) || STELLEN_R.set(key, []).get(key)).push(st); }
     for (const k of VK.ketten) zuordnen(k); fahrzeugeVerteilen();
@@ -185,7 +198,8 @@ function ebene3d() {
       for (const f of FZ) {
         let k = f.k; f.s += f.r * f.v * dt; if (f.s > k.len) { if (k.vor && f.r === 1) { const n = k.vor; f.s -= k.len; f.r = k.vorR; if (f.r < 0) f.s = n.len - f.s; f.k = n; } else f.s -= k.len; }   // weiter auf der nächsten Kette, sonst von vorne
         else if (f.s < 0) { if (k.rueck && f.r === -1) { const n = k.rueck; f.r = k.rueckR; f.s = f.r < 0 ? n.len + f.s : -f.s; f.k = n; } else f.s += k.len; }
-        k = f.k; if (f.s < 0 || f.s > k.len) f.s = Math.max(0, Math.min(k.len, f.s));
+        k = f.k; if (!k.va) zuordnen(k);   // Nachfolgekette ausserhalb des Bildes hat noch keine Messwerte (sonst Fehler → alle Autos weg)
+        if (f.s < 0 || f.s > k.len) f.s = Math.max(0, Math.min(k.len, f.s));
         // Lage auf der Kette (Binärsuche)
         let lo = 0, hi = k.cum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (k.cum[m] <= f.s) lo = m; else hi = m; }
         if (k.tun[lo] && k.tun[hi]) continue;   // im Tunnel unsichtbar
