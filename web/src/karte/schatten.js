@@ -63,6 +63,7 @@ void main(){
     // Häuser als Klötze für die Schattenkarte: fertig vom Server (daecher.js, je Kachel ein Netz relativ zum Anker)
     haeuserBauen() { const D = schattenHaeuser(); this.haeuser = D.szene && D.anker ? D : null; },
     render(gl, args) {
+      SCHATTEN.bild++;   // zählt die Kartenbilder (Gültigkeit der Werfer, drei.js)
       const map = K.map; if (!SCHATTEN.an || !this.boden || !this.o || map.getZoom() < Z_AB - .2 || !map.getTerrain()) return;
       const nacht = TZ.nacht || 0, grau = K.himmelGrau ? 1 : 0, st = .48 * (1 - Math.min(1, nacht * 1.6)) * (1 - .75 * grau); if (st < .02) return;
       this.uSt.value = st; this.mat.uniforms.uDbg.value = SCHATTEN.dbg || 0; SCHATTEN.bilder = (SCHATTEN.bilder || 0) + 1;
@@ -80,7 +81,7 @@ void main(){
       R.resetState(); R.setRenderTarget(this.rt); R.setClearColor(0xffffff, 1); R.clear(true, true, false);
       const versteckt = [];
       for (const [szene, e] of SCHATTEN.werfer) {
-        if (jetzt - e.t > 1000) { SCHATTEN.werfer.delete(szene); continue; }
+        if (e.f < SCHATTEN.bild - 1) { SCHATTEN.werfer.delete(szene); continue; }   // Ebene zeichnet nicht mehr (aus, herausgezoomt)
         szene.traverse(x => { if (x.visible && (x.isPoints || x.isLine || (x.material && x.material.transparent))) { x.visible = false; versteckt.push(x); } });   // Lichtpunkte, Drähte, weiche Flecken werfen keinen Schatten
         szene.overrideMaterial = this.tiefe; this.lcam.projectionMatrix.multiplyMatrices(this.lvp, e.l); R.render(szene, this.lcam); szene.overrideMaterial = null;
       }

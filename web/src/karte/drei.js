@@ -30,5 +30,8 @@ export function gemeinsamerZeichner(m, gl) {
 }
 // Schattenwerfer für schatten.js: jede 3D-Ebene meldet beim Zeichnen ihre Szene und die Matrix lokal → Mercator.
 // schatten.js zeichnet daraus die Schattenkarte (aus Sicht der Sonne); Einträge älter als 1 s gelten als verschwunden.
-export const SCHATTEN = { werfer: new Map(), an: false };
-export function schattenWerfer(szene, l) { if (!SCHATTEN.an) return; let e = SCHATTEN.werfer.get(szene); if (!e) SCHATTEN.werfer.set(szene, e = { l: new THREE.Matrix4(), t: 0 }); e.l.copy(l); e.t = performance.now(); }
+export const SCHATTEN = { werfer: new Map(), an: false, bild: 0 };
+// Werfer zählen nach Kartenbildern, nicht nach Zeit: SCHATTEN.bild zählt schatten.js je Bild hoch. Gültig ist, wer im
+// letzten oder in diesem Bild gezeichnet hat. (Bis 12.12.2026 nach Zeit, «älter als 1 s → weg»: stand die Karte länger als
+// 1 s still, warf das erste Bild danach die Ebenen hinter der Schattenebene – Züge, Brücken, Fahrleitungen – hinaus → flackernde Schatten.)
+export function schattenWerfer(szene, l) { if (!SCHATTEN.an) return; let e = SCHATTEN.werfer.get(szene); if (!e) SCHATTEN.werfer.set(szene, e = { l: new THREE.Matrix4(), f: 0 }); e.l.copy(l); e.f = SCHATTEN.bild || 0; }
