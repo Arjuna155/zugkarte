@@ -116,7 +116,7 @@ function ebene() {
       for (const k in this.flaechen) {
         const F = this.flaechen[k]; if (!(F.max > .05)) continue; const u = F.me.material.uniforms;
         u.uZeit.value = zeit; u.uSkala.value = 1 / Math.max(60, kam.breite * (k === "wolken" ? .09 : .06)); u.uOff.value.set((ba.x - this.ref.x) / this.bauMs, (ba.y - this.ref.y) / this.bauMs);
-        u.uWind.value.set(wx * u.uSkala.value * 8 + .015, wy * u.uSkala.value * 8 + .01); F.me.visible = true;
+        u.uWind.value.set(wx * u.uSkala.value * 3 + .006, wy * u.uSkala.value * 3 + .004);   // Schwaden ziehen ruhiger (12.12.: 3× statt 8× Wind) F.me.visible = true;
         F.me.position.set((ba.x - anker.x) / ms, (ba.y - anker.y) / ms, 0);
       }
       // Niederschlag: Säule vom Boden bis über die Kamera (höchstens bis zu den Wolken), Tempo nach Massstab
@@ -142,7 +142,7 @@ function ebene() {
       const mm = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), l = new THREE.Matrix4().makeTranslation(anker.x, anker.y, 0).scale(new THREE.Vector3(ms, ms, ms));
       this.cam.projectionMatrix = mm.multiply(l); this.r.resetState(); this.r.render(this.szene, this.cam);
       // Animation läuft weiter: Regen/Schnee flüssig, Nebel und Wolken ziehen langsam (10 Bilder/s genügen)
-      if (aktiv || regenDa) bildIn(map, istHandy() ? 50 : 33); else if (Object.values(this.flaechen).some(F => F.me.visible)) bildIn(map, 100);
+      if (aktiv || regenDa) bildIn(map, istHandy() ? 50 : 33); else if (Object.values(this.flaechen).some(F => F.me.visible)) bildIn(map, istHandy() ? 66 : 33);   // Nebel/Wolken 30 Bilder/s (Handy 15): mit 10/s sprangen die Schwaden und wirkten wie Flackern
     },
   };
 }
