@@ -66,7 +66,11 @@ function aufraeumen(behalten) {
 // ---- Materialien ----
 function materialien() {
   const schneeU = { uLinie: { value: 99999 }, uUeb: { value: UEBERGANG }, uWeiss: { value: new THREE.Color().fromArray(hexLin(SCHNEEWEISS)) } };
-  const dach = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // polygonOffset: Dächer und Fenster liegen genau auf bzw. wenige cm vor den Mauern von MapLibre (fill-extrusion). Aus 1–2 km
+  // Entfernung reicht die Tiefengenauigkeit dafür nicht → Dächer und Fenster «kämpften» mit den Mauern und flackerten
+  // (gemeldet 12.12.2026, Brave). Mit dem Versatz gewinnen sie den Tiefentest immer.
+  const VERSATZ = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }, VERSATZ_F = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 };
+  const dach = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, ...VERSATZ });
   dach.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, schneeU);
     // Normalen sind nach aussen/oben gerechnet → nicht nach Blickseite umdrehen (y nach Süden kehrt den Umlaufsinn um)
@@ -87,7 +91,7 @@ if (schnee.x > 0.5) { float zf = (schnee.x - 1.0) / 254.0; float u = clamp((schn
   const tagBasis = new THREE.BufferGeometry(); tagBasis.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); tagBasis.setAttribute("q", new THREE.Float32BufferAttribute(q, 2)); tagBasis.setIndex(idx);
   const farben = L => L.map(i => new THREE.Color().fromArray(FT[i]));
   const FT = MAT_TAFEL;
-  const tag = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const tag = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, ...VERSATZ_F });
   tag.onBeforeCompile = sh => {
     sh.uniforms.uGlas = { value: farben(FENSTER_TAFEL.glas) }; sh.uniforms.uLaden = { value: farben(FENSTER_TAFEL.laden) }; sh.uniforms.uRahmen = { value: new THREE.Color().fromArray(FT[FENSTER_TAFEL.rahmen]) };
     sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
@@ -101,7 +105,7 @@ vFarbe = q.y < 0.5 ? uRahmen : q.y < 1.5 ? uGlas[int(iC.x + 0.5)] : uLaden[int(m
   };
   // Fenster nachts: Rechteck 12 cm vor der Mauer; brennt, wenn der Zufallswert unter dem Anteil der Uhrzeit liegt
   const nachtBasis = new THREE.BufferGeometry(); nachtBasis.setAttribute("position", new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 0, f.hoehe, -1, 0, f.hoehe], 3)); nachtBasis.setIndex([0, 1, 2, 0, 2, 3]);
-  const nacht = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  const nacht = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, ...VERSATZ_F,
     uniforms: { uNacht: { value: 0 }, uAnteil: { value: .3 }, uLicht: { value: farben(FENSTER_TAFEL.licht) } },
     vertexShader: `attribute vec4 iA; attribute vec4 iB; attribute vec2 iC; uniform vec3 uLicht[${FENSTER_TAFEL.licht.length}]; varying float vR; varying vec3 vC;
 void main(){ float s = position.x * iB.w * 0.5; vec3 p = vec3(iA.x + iA.w * s + iB.y * ${f.abLicht.toFixed(2)}, iA.y + iB.x * s + iB.z * ${f.abLicht.toFixed(2)}, iA.z + position.z);
