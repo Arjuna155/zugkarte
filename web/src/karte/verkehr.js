@@ -26,7 +26,7 @@ async function laden() {
     VK.stellen = j.stellen.map(a => { const o = {}; f.forEach((k, i) => o[k] = a[i]); return o; }); VK.zeit = j.zeit;
     // Raster der Messstellen (Zellen 5 km) – die nächste Messstelle wird nur in den umliegenden Zellen gesucht
     STELLEN_R = new Map(); for (const st of VK.stellen) { if (st.q === null || st.q === undefined) continue; const key = Math.floor(st.lon * 75500 / 5000) + "," + Math.floor(st.lat * 111000 / 5000); (STELLEN_R.get(key) || STELLEN_R.set(key, []).get(key)).push(st); }
-    for (const k of VK.ketten) zuordnen(k); lageZeichnen(); fahrzeugeVerteilen();
+    for (const k of VK.ketten) zuordnen(k); fahrzeugeVerteilen();
   } catch (e) { }
 }
 // ---- Autobahnnetz vom Server laden (einmal; der Service Worker speichert es) ----
@@ -54,13 +54,13 @@ async function netzLaden() {
 // ---- Ketten im Bild auswählen (statt sie wie früher nach jedem Verschieben aus den Kartenkacheln neu zu bauen) ----
 async function bauen() {
   const map = K.map; if (!map) return;
-  if (map.getZoom() < 8 || !VK.an) { VK.ketten = []; lageZeichnen(); fahrzeugeVerteilen(); return; }
+  if (map.getZoom() < 8 || !VK.an) { VK.ketten = []; fahrzeugeVerteilen(); return; }
   if (!NETZ) { await netzLaden(); if (!NETZ) return; }
   anker = mc(map.getCenter()); ankerMs = anker.meterInMercatorCoordinateUnits();
   const b = map.getBounds(), A = mc(b.getNorthWest()), B = mc(b.getSouthEast()), rx = (B.x - A.x) * .2, ry = (B.y - A.y) * .2, x0 = A.x - rx, x1 = B.x + rx, y0 = A.y - ry, y1 = B.y + ry;
   const alt = new Set(VK.ketten), neu = [];
   for (const k of NETZ) { if (k.box[2] < x0 || k.box[0] > x1 || k.box[3] < y0 || k.box[1] > y1) continue; neu.push(k); if (!alt.has(k) || !k.qa) zuordnen(k); }
-  VK.ketten = neu; deckHoehen(); lageZeichnen(); fahrzeugeVerteilen(); melde("verkehrKetten");
+  VK.ketten = neu; deckHoehen(); fahrzeugeVerteilen(); melde("verkehrKetten");
 }
 // Auf gebauten 3D-Brücken die Höhe der Fahrbahn übernehmen (vorher gerade von Ende zu Ende gerechnet → Autos fuhren neben
 // der Brückenhöhe). Läuft nach jedem Aufbau der Ketten und der Brücken (Ereignis «decks»).
@@ -83,15 +83,6 @@ function zuordnen(k) {
   k.n = n0; k.v = k.va[n >> 1];
 }
 const idxBei = (k, s) => { let lo = 0, hi = k.cum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (k.cum[m] <= s) lo = m; else hi = m; } return lo; };
-function lageZeichnen() {
-  const map = K.map, src = map && map.getSource("verkehr-lage"); if (!src) return;
-  const kat = v => isNaN(v) ? -1 : v >= 70 ? 2 : v >= 40 ? 1 : 0, feats = [];
-  if (VK.an) for (const k of VK.ketten) { if (k.rampe) continue; let start = 0;
-    for (let i = 1; i <= k.pts.length; i++) if (i === k.pts.length || kat(k.lagea[i]) !== kat(k.lagea[start])) {
-      if (kat(k.lagea[start]) >= 0 && i - start >= 1) feats.push({ type: "Feature", properties: { v: k.lagea[start] }, geometry: { type: "LineString", coordinates: k.pts.slice(start, Math.min(k.pts.length, i + 1)).map(p => [p[0], p[1]]) } });
-      start = i; } }
-  src.setData(fc(feats));
-}
 
 // ---- Fahrzeuge: je Kette und Richtung so viele, wie gemessen (begrenzt), gleichmässig verteilt mit etwas Zufall ----
 const FARBEN = ["#e9ecef", "#2b2f33", "#8a9097", "#c92a2a", "#1c5aa6", "#d0d4d8", "#5c6b3c", "#7a2e2e", "#f1f3f5", "#3b4652"];
@@ -234,14 +225,9 @@ function ebene3d() {
 export function verkehrStarten() {
   an("decks", () => { deckHoehen(); if (K.map) K.map.triggerRepaint(); });
   const map = K.map;
-  map.addSource("verkehr-lage", { type: "geojson", data: fc([]) });
-  const vor = map.getLayer("bahn-hl") ? "bahn-hl" : undefined;
-  map.addLayer({ id: "verkehr-lage", type: "line", source: "verkehr-lage", minzoom: 7, layout: { "line-cap": "round", "line-join": "round" }, paint: {
-    "line-color": ["case", [">=", ["get", "v"], 70], "#2f9e44", [">=", ["get", "v"], 40], "#f08c00", "#e03131"],
-    "line-width": ["interpolate", ["linear"], ["zoom"], 7, 2, 12, 4, 15, 7], "line-opacity": ["interpolate", ["linear"], ["zoom"], 7, .85, 13, .55, 15, .35] } }, vor);
   ladeThree().then(() => { try { map.addLayer(ebene3d(), VOR_3D()); } catch (e) { console.error(e); } });
   const neu = () => nachLaden(map, "verkehr", bauen, 150, 2);
   beiRuhe(map, neu); neu();
-  ebene({ id: "verkehr", name: "Verkehr (Autobahn)", an: true, setze: an => { VK.an = an; K.verkehrAus = !an; if (map.getLayer("verkehr-lage")) map.setLayoutProperty("verkehr-lage", "visibility", an && K.linienAn ? "visible" : "none"); neu(); map.triggerRepaint(); } });
+  ebene({ id: "verkehr", name: "Verkehr (Autobahn)", an: true, setze: an => { VK.an = an; K.verkehrAus = !an; neu(); map.triggerRepaint(); } });
   laden(); setInterval(laden, 60000);
 }

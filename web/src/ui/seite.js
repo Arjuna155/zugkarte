@@ -11,14 +11,6 @@ import { $, X, Y, fmt, norm, an, istHandy } from "../util.js";
 import { FOLGE, folgen, folgenAus } from "../karte/folgen.js";
 
 // ---- Legenden ----
-function legende() {
-  $("legend").innerHTML = "";
-  Object.entries(TYPES).forEach(([t, v]) => {
-    const n = B.LINES.filter(L => L.type === t).length, b = document.createElement("button"); b.setAttribute("aria-pressed", S.onT[t]);
-    b.innerHTML = `<i class="sw ${t}"></i><b>${v.name}</b><span class="n">${n}</span>`;
-    b.onclick = () => { S.onT[t] = !S.onT[t]; legende(); kartenAuswahl(); }; $("legend").appendChild(b);
-  });
-}
 function zugLegende() {
   const box = $("tlegend"); box.innerHTML = "";
   if (S.colMode === "vsp") {
@@ -145,7 +137,7 @@ function seitenleiste() {
 }
 
 export function seiteStarten() {
-  legende(); intro(); suche(); seitenleiste(); farbModus(S.colMode);
+  intro(); suche(); seitenleiste(); farbModus(S.colMode);
   document.querySelectorAll("#colmode button").forEach(b => b.onclick = () => farbModus(b.dataset.v));
   document.querySelectorAll("#speed button").forEach(b => b.onclick = () => { S.speed = +b.dataset.v; document.querySelectorAll("#speed button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
   if ($("now")) $("now").onclick = () => { S.simMs = Date.now(); };

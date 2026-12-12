@@ -4,7 +4,6 @@ export const S = {
   sel: null,            // ausgewählter Zug {tr, o}
   selSt: null,          // ausgewählter Bahnhof (Name)
   selLn: null,          // ausgewählte Strecke (Index)
-  onT: { fv: true, rv: true, sm: true },                    // Streckenarten sichtbar
   onTr: { fv: true, rv: true, s: true, tr: true, sch: true, bb: true, bus: true }, // Zugarten sichtbar
   colMode: "art",       // Zugfarbe: «art» (Zugart) oder «vsp» (Verspätung)
   zaehler: { fv: 0, rv: 0, s: 0, tr: 0, sch: 0, bb: 0, bus: 0 }, zaehlerD: { d0: 0, d1: 0, d2: 0, dn: 0 }, spaet: 0, ausfall: 0,

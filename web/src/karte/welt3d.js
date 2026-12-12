@@ -29,7 +29,7 @@ function grundquelle(map) {
 const H_EXPR = ["to-number", ["coalesce", ["get", "render_height"], ["get", "height"], 8]];
 function gebaeudeAn(map, g) {
   if (!g.gebaeude || map.getLayer("gebaeude-3d")) return;
-  const vor = map.getLayer("nacht") ? "nacht" : map.getLayer("schiff") ? "schiff" : undefined;   // unter der Abdunkelung (tageszeit.js)
+  const vor = map.getLayer("nacht") ? "nacht" : undefined;   // unter der Abdunkelung (tageszeit.js)
   map.addLayer({
     id: "gebaeude-3d", type: "fill-extrusion", source: g.quelle, "source-layer": "building", minzoom: ZOOM_GEBAEUDE,
     paint: {

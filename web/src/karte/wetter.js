@@ -2,13 +2,13 @@
 // Aus den Stationen entsteht ein Wetterfeld über der ganzen Schweiz (Raster 2 km): Regen/Schnee, Nebel mit Obergrenze
 // (Hochnebel: tiefe Stationen im Nebel, höhere darüber in der Sonne), Bewölkung. Das Feld steuert die Animationen
 // (wetter3d.js): Regen und Schnee fallen nur dort, wo es regnet; Nebel liegt als Nebelmeer, aus dem die Berge ragen.
-// Die Messwerte selbst gibt es als eigene Ebene «Wetterstationen» (zum Nachschauen, Klick auf eine Station).
-import { K, SCHRIFTEN } from "./karte.js";
+// Die Messwerte selbst werden nicht angezeigt (seit 12.12.2026, Arjuna: Wetter nur grafisch).
+import { K } from "./karte.js";
 import { ebene } from "../ui/ebenen.js";
 import { fc, wgs } from "../util.js";
 import { wetter3dStarten } from "./wetter3d.js";
 
-export const WE = { stationen: [], zeit: 0, an: true, stationenAn: false, feld: null, jetzt: null, version: 0 };
+export const WE = { stationen: [], zeit: 0, an: true, feld: null, jetzt: null, version: 0 };
 const HIMMEL = { klar: { "sky-color": "#bcd7ea", "horizon-color": "#e8eef2", "fog-color": "#e8eef2" }, grau: { "sky-color": "#a3adb6", "horizon-color": "#cfd5da", "fog-color": "#cfd5da" } };
 
 // ---- Wetterfeld (Raster 2 km in LV95) ----
@@ -61,48 +61,13 @@ async function laden() {
   try {
     const r = await fetch("/api/wetter"); if (!r.ok) return; const j = await r.json(), f = j.felder;
     WE.stationen = j.stationen.map(a => { const o = {}; f.forEach((k, i) => o[k] = a[i]); o.x = (o.E - 2480000) / 100; o.y = (1300000 - o.N) / 100; return o; });
-    WE.zeit = j.zeit; feldRechnen(); zeichnen(); lageBeiMitte();
+    WE.zeit = j.zeit; feldRechnen(); lageBeiMitte();
   } catch (e) { console.error(e); }
 }
 
-// ---- Ebene «Wetterstationen»: Messwerte zum Nachschauen ----
-const tFarbe = ["interpolate", ["linear"], ["get", "t"], -15, "#5b3ea6", -5, "#3d6fd1", 0, "#7fb3e6", 8, "#7cc6a1", 16, "#e8cf55", 24, "#ee8a3a", 32, "#d1343a"];
-function zeichnen() {
-  const map = K.map; if (!map || !map.getSource("wetter")) return;
-  map.getSource("wetter").setData(fc(WE.stationen.map(s => ({ type: "Feature", properties: {
-    n: s.name, t: s.t, tt: s.t === null ? "" : Math.round(s.t) + "°", ff: s.ff || 0, dd: s.dd || 0, wind: s.ff !== null && s.ff >= 5 ? 1 : 0, mitT: s.t === null ? 0 : 1,
-  }, geometry: { type: "Point", coordinates: wgs(s.x, s.y) } }))));
-}
-function pfeil() {   // Windpfeil (zeigt, wohin der Wind weht)
-  const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d");
-  g.fillStyle = "#24313a"; g.strokeStyle = "#ffffff"; g.lineWidth = 2; g.beginPath(); g.moveTo(16, 2); g.lineTo(25, 18); g.lineTo(18.5, 15.5); g.lineTo(18.5, 30); g.lineTo(13.5, 30); g.lineTo(13.5, 15.5); g.lineTo(7, 18); g.closePath(); g.stroke(); g.fill();
-  return g.getImageData(0, 0, 32, 32);
-}
-function stationenSichtbar(an) { const map = K.map; for (const id of ["wetter-pfeil", "wetter-pkt", "wetter-txt"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", an ? "visible" : "none"); }
-
 export function wetterStarten() {
   const map = K.map;
-  map.addSource("wetter", { type: "geojson", data: fc([]) });
-  try { map.addImage("wind-pfeil", pfeil()); } catch (e) { }
-  map.addLayer({ id: "wetter-pfeil", type: "symbol", source: "wetter", minzoom: 8, filter: ["==", ["get", "wind"], 1], layout: { visibility: "none",
-    "icon-image": "wind-pfeil", "icon-rotate": ["+", ["get", "dd"], 180], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
-    "icon-size": ["interpolate", ["linear"], ["get", "ff"], 5, .45, 30, .8, 80, 1.2], "icon-offset": [0, -26] } });
-  map.addLayer({ id: "wetter-pkt", type: "circle", source: "wetter", minzoom: 6.5, filter: ["==", ["get", "mitT"], 1], layout: { visibility: "none" }, paint: {
-    "circle-color": tFarbe, "circle-radius": ["interpolate", ["linear"], ["zoom"], 6.5, 3, 9, 9, 13, 12], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.2, "circle-pitch-alignment": "viewport" } });
-  map.addLayer({ id: "wetter-txt", type: "symbol", source: "wetter", minzoom: 8, filter: ["==", ["get", "mitT"], 1], layout: { visibility: "none",
-    "text-field": ["get", "tt"], "text-font": [SCHRIFTEN.SCHRIFT], "text-size": ["interpolate", ["linear"], ["zoom"], 8, 9, 13, 12], "text-allow-overlap": true, "text-ignore-placement": true },
-    paint: { "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,.35)", "text-halo-width": .6 } });
-  map.on("click", "wetter-pkt", e => {
-    const p = e.features[0].properties, s = WE.stationen.find(x => x.name === p.n); if (!s) return;
-    const zeile = (n, v, e2) => v === null || v === undefined ? "" : `<tr><td>${n}</td><td><b>${v}${e2}</b></td></tr>`;
-    const zeit = s.z ? new Date(s.z).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich" }) : "";
-    new maplibregl.Popup({ closeButton: true, maxWidth: "240px" }).setLngLat(e.lngLat).setHTML(`<b>${s.name}</b> <span style="opacity:.7">${s.hoehe ? Math.round(s.hoehe) + " m" : ""}</span><table style="font-size:12px;margin-top:4px">`
-      + zeile("Temperatur", s.t, " °C") + zeile("Niederschlag 1 h", s.rr1h, " mm") + zeile("Wind", s.ff, " km/h") + zeile("Böen", s.fx, " km/h") + zeile("Sonne (10 Min.)", s.so, " Min.")
-      + zeile("Feuchte", s.rf, " %") + zeile("Schnee", s.hs, " cm") + `</table><div style="font-size:11px;opacity:.7">MeteoSchweiz, ${zeit}</div>`).addTo(map);
-  });
-  // Zeiger/Hinweis über der allgemeinen Abfrage in karte.js (mouseenter je Ebene fragt bei jeder Mausbewegung ab)
   ebene({ id: "wetter", name: "Wetter (Regen, Schnee, Nebel)", an: true, setze: an => { WE.an = an; himmel(true); map.triggerRepaint(); } });
-  WE.stationenAn = false; stationenSichtbar(false);   // Messwerte der Stationen seit 12.12.2026 nicht mehr zeigbar (Arjuna: Wetter nur grafisch)
   wetter3dStarten();
   laden(); setInterval(laden, 5 * 60000);
   setInterval(lageBeiMitte, 2000);
