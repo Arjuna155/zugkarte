@@ -62,22 +62,32 @@ void main(){
     // Häuser als Klötze für die Schattenkarte (Grundriss × Höhe), neu wenn daecher.js neu gebaut hat
     // Häuser als Klötze für die Schattenkarte: fertig vom Server (daecher.js, je Kachel ein Netz relativ zum Anker)
     haeuserBauen() { const D = schattenHaeuser(); this.haeuser = D.szene && D.anker ? D : null; },
-    render(gl, args) {
-      SCHATTEN.bild++;   // zählt die Kartenbilder (Gültigkeit der Werfer, drei.js)
-      const map = K.map; if (!SCHATTEN.an || !this.boden || !this.o || map.getZoom() < Z_AB - .2 || !map.getTerrain()) return;
-      const nacht = TZ.nacht || 0, grau = K.himmelGrau ? 1 : 0, st = .48 * (1 - Math.min(1, nacht * 1.6)) * (1 - .75 * grau); if (st < .02) return;
-      this.uSt.value = st; this.mat.uniforms.uDbg.value = SCHATTEN.dbg || 0; SCHATTEN.bilder = (SCHATTEN.bilder || 0) + 1;
-      // Lichtkamera: Mercator, Mitte = Empfänger-Mitte, Richtung = Sonne (mindestens 12° hoch)
+    // Gilt die Schattenebene in diesem Bild? Dann Stärke setzen und die Lichtkamera rechnen (Mercator, Mitte = Empfänger-Mitte,
+    // Richtung = Sonne, mindestens 12° hoch). Gibt false zurück, wenn nichts zu tun ist.
+    vorbereiten() {
+      const map = K.map; if (!SCHATTEN.an || !this.boden || !this.o || map.getZoom() < Z_AB - .2 || !map.getTerrain()) return false;
+      const nacht = TZ.nacht || 0, grau = K.himmelGrau ? 1 : 0, st = .48 * (1 - Math.min(1, nacht * 1.6)) * (1 - .75 * grau); if (st < .02) return false;
+      this.uSt.value = st; this.mat.uniforms.uDbg.value = SCHATTEN.dbg || 0;
       const s = this.o.meterInMercatorCoordinateUnits(), [dx, dy, dz] = LICHT.dir, f = new THREE.Vector3(-dx, -dy, -dz).normalize();
       const up = Math.abs(f.z) > .99 ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(0, 0, 1), r = new THREE.Vector3().crossVectors(f, up).normalize(), u = new THREE.Vector3().crossVectors(r, f);
       // Höhe der Lichtmitte fest je Empfänger-Mitte (vorher die Bildmitte → beim Verschieben änderte sich die Lichtkamera in jedem Bild)
       if (this.ozFuer !== this.o) { this.ozFuer = this.o; this.oz = map.queryTerrainElevation(this.o.toLngLat()) || 0; }
       const c = new THREE.Vector3(this.o.x, this.o.y, this.oz * s), sx = 1 / (W * s), sz = 1 / (TIEFE * s);
       this.lvp.set(r.x * sx, r.y * sx, r.z * sx, -r.dot(c) * sx, u.x * sx, u.y * sx, u.z * sx, -u.dot(c) * sx, f.x * sz, f.y * sz, f.z * sz, -f.dot(c) * sz, 0, 0, 0, 1);
-      // 1. Schattenkarte – nur neu, wenn sich Licht oder Mitte geändert haben, sonst höchstens 4×/s (fahrende Züge, Autos)
-      // und nicht während die Karte bewegt wird (die Karte vom letzten Mal passt, die Lichtkamera hängt nicht an der Bildmitte)
+      return true;
+    },
+    // 1. Schattenkarte im «prerender» (vor dem eigentlichen Bild, wie MapLibre es für Zeichnungen in eine Textur vorsieht).
+    // Bis 12.12.2026 mitten im Bild in render(): danach war der Zustand für die folgenden 3D-Ebenen gestört, und in
+    // Brave flackerten Dächer, Fenster, Brücken und Schatten im Takt der Schattenkarte (bis 4×/s).
+    // Nur neu, wenn sich Licht oder Mitte geändert haben, sonst höchstens 4×/s (fahrende Züge, Autos) und nicht während
+    // die Karte bewegt wird. Werfer: alle, die im letzten Bild gezeichnet haben (drei.js).
+    prerender(gl) {
+      SCHATTEN.bild++;   // zählt die Kartenbilder (Gültigkeit der Werfer, drei.js)
+      const map = K.map; this.bereit = this.vorbereiten(); if (!this.bereit) return;
       const jetzt = performance.now(), R = this.r, schluessel = this.lvp.elements.join(","), neuL = schluessel !== this.lvpAlt;
-      if (neuL || (!map.isMoving() && jetzt - (this.kZeit || 0) > 250)) { this.lvpAlt = schluessel; this.kZeit = jetzt; SCHATTEN.karten = (SCHATTEN.karten || 0) + 1;
+      if (!(neuL || (!map.isMoving() && jetzt - (this.kZeit || 0) > 250))) return;
+      this.lvpAlt = schluessel; this.kZeit = jetzt; SCHATTEN.karten = (SCHATTEN.karten || 0) + 1;
+      const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING), vp = gl.getParameter(gl.VIEWPORT);   // Zustand von MapLibre merken
       R.resetState(); R.setRenderTarget(this.rt); R.setClearColor(0xffffff, 1); R.clear(true, true, false);
       const versteckt = [];
       for (const [szene, e] of SCHATTEN.werfer) {
@@ -88,8 +98,13 @@ void main(){
       for (const x of versteckt) x.visible = true;
       this.haeuserBauen();
       if (this.haeuser) { const D = this.haeuser, hl = new THREE.Matrix4().makeTranslation(D.anker.x, D.anker.y, 0).scale(new THREE.Vector3(D.ams, D.ams, D.ams)); this.lcam.projectionMatrix.multiplyMatrices(this.lvp, hl); D.szene.overrideMaterial = this.tiefe; R.render(D.szene, this.lcam); D.szene.overrideMaterial = null; }
-      R.setRenderTarget(null); R.setClearColor(0x000000, 0); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); R.resetState();   // Bildgrösse von MapLibre, nicht die beim Anlegen des Zeichners
-      }
+      R.setRenderTarget(null); R.setClearColor(0x000000, 0); R.resetState();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(vp[0], vp[1], vp[2], vp[3]);   // genau den Zustand von vorher zurück
+    },
+    render(gl, args) {
+      const map = K.map; if (!this.bereit || !this.boden || !this.o) return;
+      SCHATTEN.bilder = (SCHATTEN.bilder || 0) + 1;
+      const s = this.o.meterInMercatorCoordinateUnits(), R = this.r;
       // 2. Empfänger
       const l = new THREE.Matrix4().makeTranslation(this.o.x, this.o.y, 0).scale(new THREE.Vector3(s, s, s)), m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
       this.uL.value.multiplyMatrices(this.lvp, l); this.cam.projectionMatrix = m.multiply(l); R.render(this.bSzene, this.cam);
