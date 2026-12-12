@@ -5,7 +5,7 @@
 // laut Messung unterwegs sind (Fahrzeuge pro Stunde ÷ Geschwindigkeit = Fahrzeuge pro km), so schnell wie gemessen.
 // Herausgezoomt Punkte und farbige Verkehrslage (grün flüssig, orange zähflüssig, rot Stau), nah 3D-Fahrzeuge.
 import { K } from "./karte.js";
-import { ladeThree, gemeinsamerZeichner, sonnenLicht, himmelLicht, schattenWerfer } from "./drei.js";
+import { ladeThree, gemeinsamerZeichner, sonnenLicht, himmelLicht, schattenWerfer, ohneUmkehr } from "./drei.js";
 import { VOR_3D, TZ } from "./tageszeit.js";
 import { lichtAnmelden } from "./lichter.js";
 import { ebene } from "../ui/ebenen.js";
@@ -173,7 +173,8 @@ function ebene3d() {
       this.cam = new THREE.Camera(); this.szene = new THREE.Scene();
       this.szene.add(himmelLicht(1.8)); this.szene.add(sonnenLicht(1.3));
       this.r = gemeinsamerZeichner(m, gl);
-      const mat = new THREE.MeshLambertMaterial();
+      // beidseitig und ohne Normalen-Umkehr: y nach Süden spiegelt die Windung – einseitig waren die Fahrzeuge unsichtbar
+      const mat = ohneUmkehr(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }));
       this.autos = new THREE.InstancedMesh(autoGeo(4.4, 1.8, .85, false), mat, N_MAX); this.lkws = new THREE.InstancedMesh(autoGeo(14, 2.5, 3.2, true), mat, N_MAX);
       for (const x of [this.autos, this.lkws]) { x.frustumCulled = false; x.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N_MAX * 3).fill(1), 3); this.szene.add(x); }
       this.pp = new Float32Array(N_MAX * 3); this.pc = new Float32Array(N_MAX * 3); this.pg = new THREE.BufferGeometry();
