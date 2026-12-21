@@ -286,11 +286,8 @@ Grössere Umbauten zuerst auf einem Branch, mit Arjuna absprechen, dann mergen.
 - Fahrplan pro Tagestyp `wd`/`sa`/`su`; Zeiten in Minuten ab Mitternacht Schweizer Zeit; Bahnhofsindex hexadezimal.
 - Echtzeit-Abgleich über (Bahnhof, Sollzeit); Verspätung wird vorwärts weitergereicht.
 
-## Deutschland (zurzeit AUS)
-- Seit 25.10.2026 ausgeschaltet: Arjuna will sich zuerst ganz auf die Schweiz konzentrieren. Schalter `MIT_DEUTSCHLAND` in `tools/build.py`; Daten und Werkzeuge bleiben im Repo. Bei `False` fehlen DE-Grundkarte, -Netz, DE-Knopf und Grenzzüge (Schweizer Fahrplan wie vorher an der Grenze gekappt).
-- `data/deutschland.json` (Umriss + Bundesländer, `tools/deutschland.py`) und `data/deutschland_netz.json` (Bahnnetz aus OSM + Bahnhöfe DB-Kategorie 1–3 aus npm `db-stations`, `tools/deutschland_netz.py`). Züge in Deutschland: nur grenzüberschreitende (CH↔DE) aus `data/grenze.json` (`tools/grenze.py`, Quelle gtfs.de-Auszug in `data/quellen/gtfs_de_grenze.json.gz`). build.py hängt deren Halte als `STX` an `SN` an, ersetzt die an der Grenze gekappten Schweizer Fahrplanzeilen und liefert Laufwege als `KANTEN`. GTFS (gtfs.de) hat keine Zugnummern – ohne Schweizer Gegenstück zeigt das Label die Linie (z. B. «ICE 12»).
-- gtfs.de-Download nur im Browser: Seite https://download.gtfs.de/germany/ öffnen, dann gleiche Herkunft fetchen, mit fflate (jsDelivr) entpacken und filtern.
-- OSM-Daten nur über den Browser (Overpass): overpass-api.de antwortet aus derselben Herkunft mit 406 → Abfrage von einer fremden Seite aus (z. B. data.deutschebahn.com), Kachelergebnisse in IndexedDB zwischenspeichern.
+## Deutschland (entfernt 21.12.2026)
+- Auf Arjunas Wunsch ganz entfernt, soll auch in naher Zukunft nicht zurückkommen: Schalter `MIT_DEUTSCHLAND`, Werkzeuge `tools/deutschland.py`, `deutschland_netz.py`, `grenze.py` und Daten (`data/deutschland*.json`, `grenze.json`, `quellen/gtfs_de_grenze.json.gz`, `quellen/osm_de_export.json.gz`). Bei Bedarf in der Git-Geschichte (vor 21.12.2026). Der Schweizer Fahrplan endet an der Grenze.
 
 ## Gleisverlauf genau (26.10.2026)
 - `tools/gleise_fein.py` legt jeden Streckenteil auf die Gleise der swisstopo-Vektorkarte (`data/quellen/swisstopo_gleise.txt.gz`, ch.swisstopo.base.vt z13, transportation/class=rail ohne Abstellgleise; im Browser geholt). Weg nur im Korridor ±250 m (sonst ±600 m) um den alten Verlauf, Kanten nah am alten Verlauf bevorzugt, Lücken (Tunnel fehlen in den Kacheln) gerade überbrückt, Länge 0.6–1.35× alt. Läuft automatisch am Ende von `tools/netz_ausbau.py`.

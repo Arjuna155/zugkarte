@@ -10,9 +10,6 @@ import json, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 D = ROOT / "data"
 
-# Deutschland (Grundkarte, Bahnnetz, grenzüberschreitende Züge) ein-/ausschalten.
-# Arjuna möchte sich vorerst auf die Schweiz konzentrieren (25.10.2026) → aus. Daten und Werkzeuge bleiben erhalten.
-MIT_DEUTSCHLAND = False
 # Trams, Metro und Schiffe (Etappe 1 «ganzer ÖV», 26.10.2026)
 MIT_OEV = True
 
@@ -27,12 +24,8 @@ lines = [dict(name=s["name"], type=s["typ"], stops=s["halte"], geo=g)
 fahrplan = {k: (D / "fahrplan" / f).read_text(encoding="utf-8")
             for k, f in [("wd", "mo-fr.txt"), ("sa", "samstag.txt"), ("su", "sonntag.txt")]}
 
-# Grenzüberschreitende Züge (tools/grenze.py): Halte ausserhalb des Schweizer Netzes anhängen,
-# an der Grenze gekappte Schweizer Zeilen durch die ganzen Zugläufe ersetzen.
-grenze = load("grenze.json") if MIT_DEUTSCHLAND else {"stationen": {}, "kanten": {}, "tage": {k: {"neu": [], "weg": []} for k in ("wd", "sa", "su")}}
 stations = load("stations.json")
-stx = {n: {"n": n, "E": round(x * 100 + 2480000), "N": round(1300000 - y * 100)}
-       for n, (x, y) in grenze["stationen"].items() if n not in stations}
+stx = {}   # Zusatzhalte ausserhalb des Bahnnetzes (Trams, Metro, Schiffe)
 # Tram-, Metro- und Schiffshalte (tools/oev_netz.py) als weitere Zusatzhalte; Fahrten nur aus dem GTFS-Fahrplan des Servers
 oev = load("oev_netz.json") if MIT_OEV else {"halte": {}, "kanten": {}, "geo": {}, "art": {}}
 oev_name = {}
@@ -42,19 +35,13 @@ for did, (nm, x, y, art) in oev["halte"].items():
     k = 2
     while n in stations or n in stx: n = f"{nm} ({k})"; k += 1
     stx[n] = {"n": n, "E": round(x * 100 + 2480000), "N": round(1300000 - y * 100), "a": art}; oev_name[did] = n
-kanten = dict(grenze["kanten"]); kanten1 = {}; oev_art = {"t": [], "s": []}
+kanten = {}; kanten1 = {}; oev_art = {"t": [], "s": []}
 for key, val in oev["kanten"].items():
     a, b = key.split("|"); kk = f"{oev_name[a]}|{oev_name[b]}"; kanten[kk] = val; oev_art[oev["art"][key]].append(kk)
     if key in oev.get("kanten1", {}): kanten1[kk] = oev["kanten1"][key]
 sn = list(stations) + list(stx); sidx = {n: i for i, n in enumerate(sn)}
-for k, txt in fahrplan.items():
-    zl = txt.split("\n"); head = zl[0].split("|"); rows = [l for l in zl[1:] if l]
-    weg = set(grenze["tage"][k]["weg"]); rows = [l for l in rows if l not in weg]
-    for kat, nr, ziel, seq in grenze["tage"][k]["neu"]:
-        if ziel not in head: head.append(ziel)
-        stops = ";".join(f"{sidx[n]:x},{a}" + (f",{d}" if d != a else "") for n, a, d in seq)
-        rows.append(f"{kat},{nr},{head.index(ziel)}|{stops}")
-    fahrplan[k] = "|".join(head) + "\n" + "\n".join(rows)
+for k, txt in fahrplan.items():   # leere Zeilen weg (wie bisher)
+    zl = txt.split("\n"); fahrplan[k] = zl[0] + "\n" + "\n".join(l for l in zl[1:] if l)
 
 # Grundlage für den automatischen GTFS-Fahrplan des Servers (app/fahrplan.js); die Kennung kommt auch in die Seite
 import sys; sys.path.insert(0, str(ROOT / "tools")); import fahrplan_basis
