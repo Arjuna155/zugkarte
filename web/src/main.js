@@ -21,6 +21,7 @@ import { baeumeStarten, BA } from "./karte/baeume.js";
 import { wasserStarten, WA } from "./karte/wasser3d.js";
 import { daecherStarten, DA } from "./karte/daecher.js";
 import { bahnhoefeStarten, BF } from "./karte/bahnhoefe3d.js";
+import { schienenStarten } from "./karte/schienen3d.js";
 import { busBrauche, BUS } from "./kern/busse.js";
 import { tageszeitStarten, TZ } from "./karte/tageszeit.js";
 import { folgeBild, folgenStarten, FOLGE } from "./karte/folgen.js";
@@ -49,7 +50,7 @@ function bild(now) {
   fpBrauche(S.simMs);
   seiteStarten(); karteStarten(); feedbackStarten(); if (window.ZK_LOCAL && window.ZK_LOCAL.mode === "server") quellenStarten();
   an("karte", () => ortAusAdresse(K.map));
-  an("karte", () => { if (!K.ersatzStil) try { tageszeitStarten(); } catch (e) { console.error(e); } welt3dStarten(); strassen3dStarten(); if (!K.ersatzStil) stadtStarten(); fahrleitungStarten(); baeumeStarten(); wasserStarten(); daecherStarten(); bahnhoefeStarten(); wetterStarten(); if (!K.ersatzStil) schneeStarten(); verkehrStarten(); baustellenStarten(); gleiseStarten(); strassenStarten(K.map); zuege3dSchalter(); fahrzeugeStarten(); folgenStarten(); if (!K.ersatzStil) lichterStarten(); if (!K.ersatzStil) schattenStarten(); K.fz = true; if (window.ZK_LOCAL && window.ZK_LOCAL.mode === "server") vorratStarten(K.map).catch(e => console.warn(e)); });
+  an("karte", () => { if (!K.ersatzStil) try { tageszeitStarten(); } catch (e) { console.error(e); } welt3dStarten(); strassen3dStarten(); if (!K.ersatzStil) stadtStarten(); fahrleitungStarten(); baeumeStarten(); wasserStarten(); daecherStarten(); bahnhoefeStarten(); schienenStarten(); wetterStarten(); if (!K.ersatzStil) schneeStarten(); verkehrStarten(); baustellenStarten(); gleiseStarten(); strassenStarten(K.map); zuege3dSchalter(); fahrzeugeStarten(); folgenStarten(); if (!K.ersatzStil) lichterStarten(); if (!K.ersatzStil) schattenStarten(); K.fz = true; if (window.ZK_LOCAL && window.ZK_LOCAL.mode === "server") vorratStarten(K.map).catch(e => console.warn(e)); });
   bauwerkeLaden(); echtzeitStart(); sperrLaden(); setInterval(sperrLaden, 30 * 60000);
   requestAnimationFrame(bild);
   // für Tests und Messungen

@@ -2,7 +2,7 @@
 // Die 3D-Züge rasten darauf ein: jeder Wagen auf das nächste Gleis, bevorzugt das linke in Fahrtrichtung
 // (in der Schweiz fahren die Züge auf Doppelspur links). So fahren sie auf den Gleisen, die die Karte zeigt.
 import { K } from "./karte.js";
-import { nachLaden, quellMerkmale, beiRuhe } from "../util.js";
+import { nachLaden, quellMerkmale, beiRuhe, melde } from "../util.js";
 
 const ZELLE = 25, RADIUS = 7, COS25 = Math.cos(25 * Math.PI / 180);   // Meter
 export const GL = { n: 0, bereit: false };
@@ -17,6 +17,7 @@ function aufbauen() {
   const gesehen = new Set();
   for (const f of feats) {
     const p = f.properties; if (p.class !== "rail" && p.class !== "transit") continue;
+    const sub = p.subclass || "", art = p.class === "transit" && (!sub || /tram/.test(sub)) ? 2 : /narrow|rack|funicular|light|schmal/.test(sub) ? 1 : 0;   // 0 Normalspur, 1 Meterspur, 2 Tram
     const linien = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
     for (const ll of linien) {
       let vor = null;
@@ -24,7 +25,7 @@ function aufbauen() {
         const m = mc(q), x = (m.x - o.x) / ms, y = (m.y - o.y) / ms;
         if (vor) {
           const key = Math.round(vor[0] * 2) + "," + Math.round(vor[1] * 2) + "," + Math.round(x * 2) + "," + Math.round(y * 2); if (gesehen.has(key)) { vor = [x, y]; continue; } gesehen.add(key);
-          const s = [vor[0], vor[1], x, y, p.brunnel === "tunnel" ? 1 : 0, p.brunnel === "bridge" ? 1 : 0], L = Math.hypot(x - vor[0], y - vor[1]), k = Math.max(1, Math.ceil(L / 4)), zellen = new Set();   // alle 4 m eine Zelle eintragen (bei 25 m fehlten schräge Stücke in Zellen, die sie nur an der Ecke streifen)   // s = [x0, y0, x1, y1, Tunnel]
+          const s = [vor[0], vor[1], x, y, p.brunnel === "tunnel" ? 1 : 0, p.brunnel === "bridge" ? 1 : 0, art], L = Math.hypot(x - vor[0], y - vor[1]), k = Math.max(1, Math.ceil(L / 4)), zellen = new Set();   // alle 4 m eine Zelle eintragen (bei 25 m fehlten schräge Stücke in Zellen, die sie nur an der Ecke streifen)   // s = [x0, y0, x1, y1, Tunnel]
           for (let i = 0; i <= k; i++) zellen.add(Math.floor((vor[0] + (x - vor[0]) * i / k) / ZELLE) + "," + Math.floor((vor[1] + (y - vor[1]) * i / k) / ZELLE));
           for (const z of zellen) { let a = raster.get(z); if (!a) raster.set(z, a = []); a.push(s); } n++;
         }
@@ -32,7 +33,7 @@ function aufbauen() {
       }
     }
   }
-  GL.n = n; GL.bereit = n > 0;
+  GL.n = n; GL.bereit = n > 0; melde("gleise");
 }
 // Punkt (Mercator) mit Fahrtrichtung (rechts = Rechtsverkehr, Trams) (dx, dy in Mercator, y nach Süden) auf ein Gleis setzen; liefert Mercator-Punkt oder null
 export function einrasten(m, dx, dy, rechts, frei, cosMin = COS25) {
@@ -70,7 +71,7 @@ export const gleisMs = () => ms;
 // alle Gleisstücke im Ausschnitt (Mercator-Endpunkte, Tunnel-Kennzeichen) – für die Schienen in bahnhoefe3d.js
 export function gleisStuecke() {
   if (!GL.bereit) return []; const set = new Set(); for (const a of raster.values()) for (const s of a) set.add(s);
-  return [...set].map(s => ({ ax: o.x + s[0] * ms, ay: o.y + s[1] * ms, bx: o.x + s[2] * ms, by: o.y + s[3] * ms, tun: !!s[4], bru: !!s[5] }));
+  return [...set].map(s => ({ ax: o.x + s[0] * ms, ay: o.y + s[1] * ms, bx: o.x + s[2] * ms, by: o.y + s[3] * ms, tun: !!s[4], bru: !!s[5], art: s[6] }));
 }
 export function gleiseStarten() {
   const map = K.map; let t = 0; const neu = () => nachLaden(map, "gleise", aufbauen, 200, 1);

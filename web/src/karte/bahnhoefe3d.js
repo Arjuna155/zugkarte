@@ -17,7 +17,7 @@ import { wgs, nachLaden, neuBau, beiRuhe, quellMerkmale } from "../util.js";
 export const ZBF = 14.5;
 export const BF = { an: true, perrons: 0, osm: 0, ersatz: 0, kacheln: 0 };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
-let anker = null, ams = 1, version = 0, daten = null, schienen = null;
+let anker = null, ams = 1, version = 0, daten = null;
 const HOEHE = .55, ABSTAND = 1.75, R = 2500;   // Perronhöhe über Gelände, Kante bis Gleismitte, Umkreis (m)
 
 // ---- OSM-Perrons je Kachel laden ----
@@ -98,15 +98,7 @@ function bauen() {
       ersatz.push({ P, z, sg: sa >= 0 ? 1 : -1, kanten: [true, false, false, false], dach: false });
     }
   }
-  // Schienen (ab Zoom 15.5, Umkreis 1,3 km): je Gleis zwei Schienen in Normalspur, 25 cm über dem Gelände
-  const S = [];
-  if (map.getZoom() >= 15.5) for (const s of gleisStuecke()) {
-    if (s.tun || s.bru) continue; const ax = (s.ax - o.x) / ms, ay = (s.ay - o.y) / ms, bx = (s.bx - o.x) / ms, by = (s.by - o.y) / ms;
-    if (Math.hypot(ax, ay) > 1300 && Math.hypot(bx, by) > 1300) continue;
-    const L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L * .7175, ny = (bx - ax) / L * .7175, za = hoehe(ax, ay), zb = hoehe(bx, by); if (isNaN(za) || isNaN(zb)) continue;
-    for (const e of [1, -1]) S.push(ax + nx * e, ay + ny * e, za + .25, bx + nx * e, by + ny * e, zb + .25);
-  }
-  schienen = new Float32Array(S);
+  // Schienen: eigene Ebene schienen3d.js (seit 21.12.2026)
   anker = o; ams = ms; daten = osm.concat(ersatz); BF.osm = osm.length; BF.ersatz = ersatz.length; BF.perrons = daten.length; version++;
 }
 let neuBauen = null;
@@ -151,15 +143,13 @@ function schicht() {
     onAdd(m, gl) {
       this.cam = new THREE.Camera(); this.szene = szeneMitLicht();
       this.r = gemeinsamerZeichner(m, gl);
-      this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); this.netz = null; this.linien = null; this.v = -1; this.stahl = new THREE.LineBasicMaterial({ color: 0x4f4c49 });
+      this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); this.netz = null; this.v = -1;
     },
     render(gl, args) {
       const map = K.map;
       if (this.v !== version) { this.v = version; if (this.netz) { this.szene.remove(this.netz); this.netz.geometry.dispose(); this.netz = null; }
-        if (daten && daten.length) { this.netz = new THREE.Mesh(geometrie(), this.mat); this.netz.frustumCulled = false; this.szene.add(this.netz); }
-        if (this.linien) { this.szene.remove(this.linien); this.linien.geometry.dispose(); this.linien = null; }
-        if (daten && schienen && schienen.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(schienen, 3)); this.linien = new THREE.LineSegments(g, this.stahl); this.linien.frustumCulled = false; this.szene.add(this.linien); } }
-      if (!(this.netz || this.linien) || !BF.an || map.getZoom() < ZBF - .2) return;
+        if (daten && daten.length) { this.netz = new THREE.Mesh(geometrie(), this.mat); this.netz.frustumCulled = false; this.szene.add(this.netz); } }
+      if (!this.netz || !BF.an || map.getZoom() < ZBF - .2) return;
       const mm = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), lm = new THREE.Matrix4().makeTranslation(anker.x, anker.y, 0).scale(new THREE.Vector3(ams, ams, ams));
       this.cam.projectionMatrix = mm.multiply(lm); this.r.resetState(); this.r.render(this.szene, this.cam);
     },
@@ -167,7 +157,7 @@ function schicht() {
 }
 export function bahnhoefeStarten() {
   const map = K.map; let geladen = false, t = 0;
-  const N = neuBau(map, "bahnhoefe", () => { if (!GL.bereit && map.getZoom() >= ZBF && BF.an) { setTimeout(neu, 300); return; } bauen(); map.triggerRepaint(); }, 500, 2, { R: () => R, grenzen: [ZBF, 15.5] }), neu = N.zwang;   // nach den Gleisen (gleise.js baut nach 200 ms)
+  const N = neuBau(map, "bahnhoefe", () => { if (!GL.bereit && map.getZoom() >= ZBF && BF.an) { setTimeout(neu, 300); return; } bauen(); map.triggerRepaint(); }, 500, 2, { R: () => R, grenzen: [ZBF] }), neu = N.zwang;   // nach den Gleisen (gleise.js baut nach 200 ms)
   neuBauen = neu;
   const laden = () => { if (geladen || map.getZoom() < ZBF - .5) return; geladen = true; ladeThree().then(() => { try { map.addLayer(schicht(), map.getLayer("zuege3d") ? "zuege3d" : VOR_3D()); } catch (e) { console.error(e); } neu(); }); };
   beiRuhe(map, () => { laden(); N.bewegt(); });
