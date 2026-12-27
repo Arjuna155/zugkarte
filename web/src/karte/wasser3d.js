@@ -96,7 +96,7 @@ function schicht() {
       this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
         uniforms: { uCam: { value: new THREE.Vector3() }, uT: { value: 0 }, uSonne: (this.uS = { value: sonne }), uAnker: { value: new THREE.Vector2() },
           uTief: { value: new THREE.Color("#2c5f7c") }, uHimmel: { value: new THREE.Color("#8fb9dc") }, uHorizont: { value: new THREE.Color("#dde8ee") } } });
-      LICHT.wasser.push(this.uS); this.netz = null; this.v = -1; this.I = new THREE.Matrix4(); this.C = new THREE.Vector4(); this.t0 = performance.now(); this.naechstes = 0;
+      LICHT.wasser.push(this.uS); LICHT.spiegel.push({ himmel: this.mat.uniforms.uHimmel, horizont: this.mat.uniforms.uHorizont }); if (LICHT.neu) LICHT.neu(); this.netz = null; this.v = -1; this.I = new THREE.Matrix4(); this.C = new THREE.Vector4(); this.t0 = performance.now(); this.naechstes = 0;
     },
     render(gl, args) {
       const map = K.map;

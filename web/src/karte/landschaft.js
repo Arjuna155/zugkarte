@@ -29,7 +29,7 @@ export function landschaftStil(stil) {
   L.push({ id: "ls-grund", type: "background", paint: { "background-color": FARBE.wiese } });
   // Höhenfarben (eigene DEM-Quelle; das Gelände für 3D nutzt «dem»)
   L.push({ id: "ls-hoehe", type: "color-relief", source: "dem-farbe", paint: { "color-relief-opacity": .9, "color-relief-color": ["interpolate", ["linear"], ["elevation"],
-    0, "#7fa8c4", 150, "#9cbd78", 500, "#a3bd7c", 900, "#9fb877", 1400, "#98ae72", 1900, "#a2a978", 2300, "#aaa48d", 2700, "#aca69c", 3100, "#c6c7c8", 3500, "#e9eef2", 4500, "#f6f9fb"] } });
+    0, "#6fa5c6", 150, "#93c067", 500, "#9cc46b", 900, "#94bb66", 1400, "#8dae63", 1900, "#9ea86f", 2300, "#aca58a", 2700, "#b0a99d", 3100, "#cbccce", 3500, "#eef3f6", 4500, "#f9fbfd"] } });
   // lebendiger Boden: Parzellen und Flecken (boden.js), unter Wald, Siedlung und Wasser
   if (BODEN.an) L.push({ id: "ls-boden", type: "raster", source: "boden", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0, 12.5, 1], "raster-resampling": "linear", "raster-fade-duration": 0 } });
   if (basis) {
@@ -83,7 +83,7 @@ export function landschaftStil(stil) {
   if (basis) L.push({ id: "ls-schnee-wald", type: "fill", source: basis, "source-layer": "landcover", layout: { visibility: "none" }, filter: ["any", ["match", ["get", "subclass"], ["forest", "wood", "loose_forest"], true, false], ["==", ["get", "class"], "wood"]], paint: { "fill-color": FARBE.wald, "fill-opacity": .5, "fill-antialias": false } });
   if (relief) L.push({ id: "ls-schnee-fels", type: "fill", source: relief, "source-layer": "hillshade", layout: { visibility: "none" }, filter: ["==", ["get", "mask"], "rock"], paint: { "fill-color": FARBE.fels, "fill-opacity": .5, "fill-antialias": false } });
   // Schattierung (Licht von Nordwesten, weich von mehreren Seiten)
-  L.push({ id: "ls-schatten", type: "hillshade", source: "dem-farbe", paint: { "hillshade-method": "multidirectional", "hillshade-exaggeration": .45, "hillshade-highlight-color": "rgba(255,250,230,0.5)", "hillshade-shadow-color": "rgba(45,58,80,0.42)", "hillshade-accent-color": "rgba(40,50,60,0.25)" } });
+  L.push({ id: "ls-schatten", type: "hillshade", source: "dem-farbe", paint: { "hillshade-method": "multidirectional", "hillshade-exaggeration": .55, "hillshade-highlight-color": "rgba(255,250,230,0.5)", "hillshade-shadow-color": "rgba(45,58,80,0.42)", "hillshade-accent-color": "rgba(40,50,60,0.25)" } });
   if (basis) {
     L.push({ id: "ls-wasser", type: "fill", source: basis, "source-layer": "water", paint: { "fill-color": FARBE.wasser, "fill-antialias": true } });
     // Ufersaum: heller, weich auslaufender Rand (flaches Wasser, Kies)

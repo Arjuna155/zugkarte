@@ -40,7 +40,7 @@ void main(){
   s /= 25.; if (uDbg > 1.5) { gl_FragColor = vec4(s, 0., 1. - s, .7); return; }
   float rand = 1. - smoothstep(.82, 1., max(abs(vL.x), abs(vL.y)));   // (smoothstep mit vertauschten Grenzen ist in GLSL undefiniert)   // am Rand der Schattenkarte auslaufen
   if (s * rand < .02) discard;
-  gl_FragColor = vec4(.05, .07, .1, uSt * s * rand);
+  gl_FragColor = vec4(.04, .07, .17, uSt * s * rand);   // Schatten leicht bläulich (nur Himmelslicht)
 }`,
         transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -30,
       });

@@ -89,11 +89,13 @@ function schicht() {
     onAdd(m, gl) {
       this.cam = new THREE.Camera(); this.szene = szeneMitLicht();
       this.r = gemeinsamerZeichner(m, gl);
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      // y zeigt nach Süden → gespiegelt: die Aussenseiten gelten als Rückseiten. Mit FrontSide sah man die Innenseite der
+      // hinteren Hälfte (Licht auf der falschen Seite). BackSide dreht die Normale um, darum unten vorher einmal umgekehrt.
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.BackSide });
       // Schnee auf den Ästen: je Baum ein Anteil (Attribut «schnee»), weiss nur auf nach oben gerichteten Flächen
       mat.onBeforeCompile = sh => {
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float schnee; varying float vSchnee; varying float vOben;")
-          .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvSchnee = schnee; vOben = objectNormal.z;");
+          .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvSchnee = schnee; vOben = objectNormal.z; objectNormal = -objectNormal;");
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSchnee; varying float vOben;")
           .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.92, .94, .97), vSchnee * smoothstep(-.25, .45, vOben));");
       };

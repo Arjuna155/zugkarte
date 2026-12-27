@@ -5,7 +5,7 @@ import { wagenVon, wagenJetzt } from "../kern/formation.js";
 import { ZM } from "./modelle.js";
 import { K } from "./karte.js";
 import { wgs, X, Y } from "../util.js";
-import { ladeThree, szeneMitLicht, gemeinsamerZeichner, schattenWerfer } from "./drei.js";
+import { ladeThree, szeneMitLicht, gemeinsamerZeichner, schattenWerfer, ohneUmkehr } from "./drei.js";
 import { VOR_3D } from "./tageszeit.js";
 import { lichtAnmelden, fahrzeugLichtMaterial } from "./lichter.js";
 import { einrasten, gleisFolgen } from "./gleise.js";
@@ -284,7 +284,7 @@ function z3Ebene() {
     onAdd(m, gl) {
       this.cam = new THREE.Camera(); this.szene = szeneMitLicht();
       this.r = gemeinsamerZeichner(m, gl);
-      this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); this.netze = new Map();
+      this.mat = ohneUmkehr(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); this.netze = new Map();
       this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(0, 0, 0, "ZYX"); this.V = new THREE.Vector3(); this.S = new THREE.Vector3(1, 1, 1); this.SH = new THREE.Matrix4();
       this.weiss = new THREE.Color(1, 1, 1); this.gelb = new THREE.Color(1, .82, .35);
       this.seile = new Map(); this.seilMat = new THREE.LineBasicMaterial({ color: 0x2f353a });

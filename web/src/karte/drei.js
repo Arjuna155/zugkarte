@@ -7,11 +7,11 @@ export function ladeThree() {
 // gemeinsames Licht und Material für die 3D-Ebenen
 // LICHT: Sonnenrichtung (x Ost, y Süd, z oben) und -farbe, gesetzt von tageszeit.js; alle Sonnenlichter und Wasser-Uniforms
 // melden sich hier an und werden mitgeführt
-export const LICHT = { dir: [-.5, -.4, .9], farbe: [1, 1, 1], lichter: [], wasser: [] };
-export function sonnenLicht(staerke) { const d = new THREE.DirectionalLight(0xffffff, staerke); d.position.set(...LICHT.dir); d.color.setRGB(...LICHT.farbe); LICHT.lichter.push(d); return d; }
+export const LICHT = { dir: [-.5, -.4, .9], farbe: [1, 1, 1], si: 2.6, hi: 1.4, lichter: [], himmel: [], wasser: [], spiegel: [] };   // si/hi: Stärke von Sonne und Himmel (tageszeit.js)
+export function sonnenLicht(staerke) { const d = new THREE.DirectionalLight(0xffffff, staerke); d.position.set(...LICHT.dir); d.color.setRGB(...LICHT.farbe, THREE.SRGBColorSpace); d.userData.f = staerke / 1.5; d.intensity = LICHT.si * d.userData.f; LICHT.lichter.push(d); return d; }
 // Himmelslicht von oben: three.js nimmt +y als «oben», unsere Szenen haben z nach oben (y nach Süden) – vorher kam der
 // Himmel von Süden, Flachdächer und Baumkronen bekamen nur halbes Himmelslicht und wirkten grau
-export function himmelLicht(staerke) { const h = new THREE.HemisphereLight(0xffffff, 0x7d8a96, staerke); h.position.set(0, 0, 1); return h; }
+export function himmelLicht(staerke) { const h = new THREE.HemisphereLight(0xffffff, 0x7d8a96, staerke); h.position.set(0, 0, 1); h.userData.f = staerke / 1.7; h.intensity = LICHT.hi * h.userData.f; LICHT.himmel.push(h); if (LICHT.neu) LICHT.neu(); return h; }
 // Material mit eigenen Normalen (nach aussen/oben gerechnet): three.js dreht bei DoubleSide die Normale von Rückseiten um –
 // mit y nach Süden gilt aber oft die Vorderseite als Rückseite, und Flächen werden dunkel. Die Shader-Bausteine sind in
 // onBeforeCompile noch nicht eingesetzt, deshalb den Baustein selbst ersetzen.
