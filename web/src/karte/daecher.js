@@ -9,6 +9,7 @@ import { ladeThree, szeneMitLicht, gemeinsamerZeichner } from "./drei.js";
 import { VOR_3D, TZ } from "./tageszeit.js";
 import { lichtAnmelden, fensterAnteil } from "./lichter.js";
 import { W3 } from "./welt3d.js";
+import { HN } from "./haeuser.js";
 import { istHandy, neuBau, beiRuhe, an } from "../util.js";
 import { ZD, FENSTER, FENSTER_TAFEL, SCHNEEWEISS, DACH_TAFEL, fensterAuspacken } from "../../../app/geteilt/daecher.mjs";
 import { netzeLesen } from "../../../app/geteilt/netze.mjs";
@@ -124,7 +125,7 @@ function schicht() {
       this.cam = new THREE.Camera(); this.szene = szeneMitLicht(); this.r = gemeinsamerZeichner(m, gl);
       this.fensterSzene = new THREE.Scene(); this.fensterM = new THREE.Matrix4(); this.netze = []; this.o = null;
       SCH.szene = new THREE.Scene();
-      lichtAnmelden({ aktiv: () => !!this.o && this.fensterSzene.children.length > 0 && K.map.getZoom() >= ZD - .2 && W3.gebaeudeAn, szene: this.fensterSzene, matrix: this.fensterM,
+      lichtAnmelden({ aktiv: () => !HN.aktiv && !!this.o && this.fensterSzene.children.length > 0 && K.map.getZoom() >= ZD - .2 && W3.gebaeudeAn, szene: this.fensterSzene, matrix: this.fensterM,
         nacht: v => { if (MAT) { MAT.nacht.uniforms.uNacht.value = v; MAT.nacht.uniforms.uAnteil.value = fensterAnteil(); } } });
     },
     // Kacheln [e] (nächste zuerst) zeigen; gemeinsamer Ursprung = erste
@@ -138,12 +139,12 @@ function schicht() {
         if (e.dach) dazu(this.szene, e.dach, MAT.dach);
         if (e.tag && tagAn && e.nah && nT + e.nTag <= MAX_TAG) { dazu(this.szene, e.tag, MAT.tag); nT += e.nTag; }
         if (e.nacht && nN + e.nNacht <= MAX_NACHT) { dazu(this.fensterSzene, e.nacht, MAT.nacht); nN += e.nNacht; }
-        if (e.sch) dazu(SCH.szene, e.sch, null);
+        if (e.sch) dazu(SCH.szene, e.sch, MAT.dach);   // nie null: three.js bricht sonst ab (auch mit overrideMaterial), das Kartenbild fiel aus
       }
       DA.tag = nT; DA.nacht = nN; SCH.anker = o; SCH.ams = s; SCH.v++;
     },
     render(gl, args) {
-      const map = K.map; if (!this.o || !W3.gebaeudeAn || map.getZoom() < ZD - .2) return;
+      const map = K.map; if (!this.o || HN.aktiv || !W3.gebaeudeAn || map.getZoom() < ZD - .2) return;
       const s = this.o.meterInMercatorCoordinateUnits(), mm = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), lm = new THREE.Matrix4().makeTranslation(this.o.x, this.o.y, 0).scale(new THREE.Vector3(s, s, s));
       this.fensterM.copy(lm); this.cam.projectionMatrix = mm.multiply(lm); this.r.resetState(); this.r.render(this.szene, this.cam);
     },

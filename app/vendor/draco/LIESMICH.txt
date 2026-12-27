@@ -1,0 +1,2 @@
+Draco 3D (Google), Paket draco3d 1.5.7, Apache-2.0 – https://github.com/google/draco
+Nur der Entpacker (decoder) fuer die Gebaeude von swisstopo.

@@ -16,6 +16,7 @@ const n = 2 ** Z, kx = lng => Math.floor((lng + 180) / 360 * n), ky = lat => { c
 const CH_ZEILEN = require("./geteilt/ch_kacheln14.json").zeilen;
 const inCH = (x, y) => (CH_ZEILEN[y] || []).some(([a, b]) => x >= a && x <= b);
 const chListe = () => { const L = []; for (const [y, R] of Object.entries(CH_ZEILEN)) for (const [a, b] of R) for (let x = a; x <= b; x++) L.push([x, +y]); return L; };
+const inZuerich = (x, y) => x >= ZUERICH.x0 && x <= ZUERICH.x1 && y >= ZUERICH.y0 && y <= ZUERICH.y1;
 const ZUERICH = { x0: kx(8.44), x1: kx(8.63), y0: ky(47.43), y1: ky(47.32) };
 // Reihenfolge im Hintergrund: Städte zuerst (nach Abstand zur nächsten), dann der Rest
 const STAEDTE = [[8.54, 47.377], [7.447, 46.948], [7.589, 47.558], [6.143, 46.204], [6.633, 46.52], [8.31, 47.05], [9.376, 47.424], [8.724, 47.5], [8.951, 46.004], [7.246, 47.137], [8.228, 47.39], [7.36, 46.233], [9.532, 46.85], [6.93, 46.99]].map(([lng, lat]) => [kx(lng) + .5, ky(lat) + .5]);
@@ -29,6 +30,9 @@ const ARTEN = {
   baeume: { v: 1, gebiet: "schweiz", ausstattung: false },
   bauwerke: { v: 1, gebiet: "schweiz", ausstattung: false },
   fahrleitung: { v: 1, gebiet: "schweiz", ausstattung: true },
+  // Echte Gebäude (swisstopo, app/haeuser_bau.mjs): Versuch, nur Zürich, auf der Seite nur mit ?haeuser=neu
+  haeuserfern: { v: 1, gebiet: "zuerich", ausstattung: false, nur: true },
+  haeuser: { v: 1, gebiet: "zuerich", ausstattung: false, nur: true },
 };
 
 function start({ DATA_DIR, log }) {
@@ -67,7 +71,7 @@ function start({ DATA_DIR, log }) {
     });
   }
   async function kachel(a, x, y) {
-    if (!ARTEN[a] || !inCH(x, y)) return null;
+    if (!ARTEN[a] || !inCH(x, y) || (ARTEN[a].nur && !inZuerich(x, y))) return null;
     const f = datei(a, x, y); let da = false; try { fs.statSync(f); da = true; } catch { }
     if (da) { if (!aktuell(a, x, y)) bestellen(a, x, y, false); return fs.readFileSync(f); }
     const ok = await Promise.race([bestellen(a, x, y, true), new Promise(o => setTimeout(() => o(false), 45000))]);

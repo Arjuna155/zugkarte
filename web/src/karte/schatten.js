@@ -10,6 +10,7 @@ import { K } from "./karte.js";
 import { ladeThree, gemeinsamerZeichner, LICHT, SCHATTEN } from "./drei.js";
 import { VOR_3D, TZ } from "./tageszeit.js";
 import { schattenHaeuser } from "./daecher.js";
+import { HN } from "./haeuser.js";
 import { ebene } from "../ui/ebenen.js";
 import { beiRuhe, istHandy } from "../util.js";
 
@@ -61,7 +62,7 @@ void main(){
     },
     // Häuser als Klötze für die Schattenkarte (Grundriss × Höhe), neu wenn daecher.js neu gebaut hat
     // Häuser als Klötze für die Schattenkarte: fertig vom Server (daecher.js, je Kachel ein Netz relativ zum Anker)
-    haeuserBauen() { const D = schattenHaeuser(); this.haeuser = D.szene && D.anker ? D : null; },
+    haeuserBauen() { const D = HN.aktiv ? HN.sch : schattenHaeuser(); this.haeuser = D.szene && D.anker ? D : null; },
     // Gilt die Schattenebene in diesem Bild? Dann Stärke setzen und die Lichtkamera rechnen (Mercator, Mitte = Empfänger-Mitte,
     // Richtung = Sonne, mindestens 12° hoch). Gibt false zurück, wenn nichts zu tun ist.
     vorbereiten() {
