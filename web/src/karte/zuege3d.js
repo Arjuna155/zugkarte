@@ -8,7 +8,7 @@ import { wgs, X, Y } from "../util.js";
 import { ladeThree, szeneMitLicht, gemeinsamerZeichner, schattenWerfer, ohneUmkehr } from "./drei.js";
 import { VOR_3D } from "./tageszeit.js";
 import { lichtAnmelden, fahrzeugLichtMaterial } from "./lichter.js";
-import { einrasten, gleisFolgen } from "./gleise.js";
+import { einrasten, gleisFolgen, gleisNah, ebeneWaehlen } from "./gleise.js";
 import { DECK, deckHoehe } from "./decks.js";
 import { busAufBruecke } from "./strassen.js";
 import { ebene } from "../ui/ebenen.js";
@@ -74,6 +74,8 @@ function punkt(pf, s) {
 }
 // Höhe des Gleises aus dem Gelände. Brücken (Senken bis 800 m) gerade überspannt, Tunnels gerade unterfahren, sonst auf dem
 // Gelände. Abschnittsweise je 4 km, beim Hineinzoomen genauer neu berechnet.
+// Bahnhöfe, in denen Tunnelgleise genau unter offenen Gleisen liegen: welche Gleise unterirdisch sind (sonst entscheidet das nächste Kartengleis)
+const TIEF_GLEISE = { "Zürich HB": /^(3[1-4]|4[1-4])\b/ }, TIEFE = 6;   // TIEFE: so weit unter dem Boden fahren Züge im Tunnel mindestens (m)
 const H_SCHRITT = .25, H_STUECK = 160, H_RAND = 40;
 // Rechenzeit für Geländehöhen je Durchgang: 2 Stücke sicher, sonst bis 8 ms (Verfeinern beim Hineinzoomen nur bis 5 ms)
 // Fahrzeuge nahe der Bildmitte zuerst (Z3.prio wird je Fahrzeug in z3Zug gesetzt)
@@ -166,7 +168,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
   const os = Z3.ursprung, ms = Z3.ms, aus = [];
   // Halt am richtigen Gleis: in den letzten/ersten 600 m und im Bahnhof zur Kante des Gleises (Fahrplan oder Echtzeit) hin –
   // Zugmitte auf der Höhe der Kante, Einrasten auf das Gleis neben der Kante
-  let glVers = null, PKg = null, wg = 0;
+  let glVers = null, PKg = null, wg = 0, unten = p.tunnel ? 1 : 0;
   if (zug) {
     gleiseLaden(); let sj, w = 0;
     if (!p.moving) { sj = p.j; w = 1; }
@@ -177,6 +179,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
     let PS = null; if (St && ZW.sek) for (const u of B.STUIC[St.i] || []) if (ZW.sek[u]) { PS = sektorPunkt(St.i, gl, ZW.sek[u], [u]); if (PS) break; }
     if (!PS && St) { const gs = gleisSektoren(gl); if (gs) PS = sektorPunkt(St.i, gs[0], gs[1]); }   // Sektoren aus der Gleisangabe des Fahrplans («7AB»)
     const PK = St ? gleisPunkt(St.i, gl) : null, P = PS || PK; PKg = PK; wg = w;
+    if (PK && w > 0) { const T = TIEF_GLEISE[B.SN[St.i]], q = T ? null : gleisNah(mc(wgs(PK[0], PK[1])), 8); if (T) unten = T.test(gl) ? 1 : 0; else if (q) unten = q.tun ? 1 : 0; }
     if (P && w > 0) {
       const sS = sj === j && !amEnde ? PF.legS0[j] : PF.legS1[j], a = punkt(pf, sS), b2 = punkt(pf, sS + .05), tx = b2[0] - a[0], ty = b2[1] - a[1], tl = Math.hypot(tx, ty) || 1;
       const dx = P[0] - a[0], dy = P[1] - a[1], along = (dx * tx + dy * ty) / tl;
@@ -211,7 +214,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
   // Züge und Trams: einmal an der Spitze auf ein Kartengleis setzen und die Wagen diesem Gleis nach hinten folgen lassen
   // (statt jeden Wagen für sich auf das nächste Gleis – in Gleisfeldern sprangen die Wagen sonst zickzack über die Gleise).
   // Die Spitze bleibt von Bild zu Bild auf ihrem Gleis (vom letzten Bild aus vorwärts gefolgt); an Weichen entscheidet die Nähe zu unserer Strecke.
-  let gp = null;
+  let gp = null; ebeneWaehlen(zug ? unten : null);
   const fun = bb && Z.teile[0].W.T.art === "FUN";   // Standseilbahn: folgt ebenfalls dem Kartengleis (class rail, subclass funicular)
   if (!schiff && !bus && (!bb || fun)) {
     const hw = t => tram ? Math.max(t.L * .42, .05) : t.L * .42, t0 = Z.teile[0], sF = kopf - t0.s + hw(t0);
@@ -220,7 +223,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
     // z. B. in Zürich HB mitten in der Halle), höchstens 25 m
     let lat = null;
     if (PKg && wg > 0) { const Q = mc(wgs(PKg[0], PKg[1])), ul = Math.hypot(uF.x, uF.y) || 1, ux = uF.x / ul, uy = uF.y / ul, dx = Q.x - r0.x, dy = Q.y - r0.y, al = dx * ux + dy * uy, lx = dx - al * ux, ly = dy - al * uy;
-      if (Math.hypot(lx, ly) / ms < 25) lat = { x: lx * wg, y: ly * wg }; }
+      if (Math.hypot(lx, ly) / ms < (unten ? 80 : 25)) lat = { x: lx * wg, y: ly * wg }; }
     const vers = m => lat ? { x: m.x + lat.x, y: m.y + lat.y } : m, rp = sx => vers(roh(sx));
     const rz = sx => sx < 0 || sx > E ? null : rp(sx);   // Zielpunkte an Weichen nur auf unserer Strecke (nicht verlängert)
     const mF = rp(Math.min(sF, E));
@@ -246,9 +249,12 @@ export function z3Zug(tr, o, p, isSel, rt) {
       gp = gleisFolgen(kopfG, -uF.x, -uF.y, ab, d => rz(sF - d / 100), 3, true);
       // hinten zu Ende (Prellbock hinter einem abfahrenden Zug): ganzen Zug um das Fehlende vorziehen
       if (gp && gp.fehlt > .5) { const v = gleisFolgen(kopfG, uF.x, uF.y, [gp.fehlt], d => rz(sF + d / 100), .5, true); if (v) { kopfG = v[0]; gp = gleisFolgen(kopfG, -uF.x, -uF.y, ab, d => rz(sF + (gp.fehlt - d) / 100), 3, true); } }
+      // im Tunnel unter den Boden: auf den ersten 25 m nach dem Portal allmählich, danach ganz
+      if (gp) gp.forEach((q, i) => { if (q.tun !== 1) return; let d = 25; gp.forEach((v, k) => { if (v.tun === 0) d = Math.min(d, Math.abs(ab[i] - ab[k])); }); q.tief = TIEFE * d / 25; });
       tr._gk = gp ? { pf, s: sF, m: kopfG, u: uF } : null;
     } else { tr._gk = null; }
   }
+  ebeneWaehlen(null); if (zug && unten && wg > 0 && !gp) return false;   // unterirdischer Bahnhof ohne passendes Kartengleis: nur der Punkt
   let ti = 0;
   for (const t of Z.teile) {
     const sc = kopf - t.s, h = tram ? Math.max(t.L * .42, .05) : t.L * .42,   // Tram: kurze Glieder, Richtung über ±5 m (ruhiger)
@@ -265,7 +271,9 @@ export function z3Zug(tr, o, p, isSel, rt) {
     // auf offenem Gleis (laut Karte kein Tunnel) nie unter dem Gelände an der wirklichen Lage des Wagens: das Höhenprofil entlang
     // unserer Strecke hält Steigungen gering und taucht an steilen Stellen (Hang, Einschnitt) sonst wie in einen Tunnel ab
     if (gp && !schiff && (!bb || fun)) { const T = K.map.getTerrain();
-      if (T) { const auf = (q, z) => { if (q.tun !== 0) return z; const e = K.map.queryTerrainElevation(new maplibregl.MercatorCoordinate(q.x, q.y).toLngLat()); return e === null || e === undefined ? z : Math.max(z, e); };
+      if (T) { const auf = (q, z) => { if (q.tun == null) return z; const e = K.map.queryTerrainElevation(new maplibregl.MercatorCoordinate(q.x, q.y).toLngLat()); if (e === null || e === undefined) return z;
+        // offen: auf dem Gelände (höher nur auf Brücken – das Profil nahm sonst über einer Talmulde wie in Zürich HB eine «Brücke» an, 55 m zu hoch)
+        return q.tun === 1 ? Math.min(z, e - (q.tief || 0)) : q.bru ? Math.max(z, e) : Math.max(Math.min(z, e + 1.5), e); };
         zv = auf(mv, zv); zh_ = auf(mh, zh_); } }
     // auf einer gebauten 3D-Brücke: Höhe der Fahrbahn (sonst fuhr der Zug auf seinem eigenen Profil unter der Brücke durch)
     if (!schiff && (!bb || fun) && DECK.n) { const ri = [mv.x - mh.x, mv.y - mh.y], dv = mv.tun === 1 ? null : deckHoehe(mv.x, mv.y, !bus, 1.5, ri), dh = mh.tun === 1 ? null : deckHoehe(mh.x, mh.y, !bus, 1.5, ri), auf = bus || tram ? .05 : .27;
@@ -273,6 +281,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
     const dx = (mv.x - mh.x) / ms, dy = (mv.y - mh.y) / ms, len = Math.hypot(dx, dy) || 1;
     aus.push({ g: ZM.schluessel(t.W, Z3.fein), geo: ZM.bauWagen(t.W, Z3.fein), x: (mm.x - os.x) / ms, y: (mm.y - os.y) / ms, z: schiff ? Math.min(zv, zh_) : (zv + zh_) / 2, dreh: Math.atan2(dy, dx), neig: schiff ? 0 : Math.atan2(zv - zh_, len), scher: bb, sel: isSel, ll: llm, tr, o });
   }
+  if (zug && gp && gp.every(q => q.tun === 1 && q.tief >= TIEFE)) return false;   // ganz im Tunnel: blasser Punkt statt eines unsichtbaren Zugs
   for (const c of aus) Z3.liste.push(c); return true;
 }
 // Klick auf einen Wagen

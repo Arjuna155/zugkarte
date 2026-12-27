@@ -12,7 +12,7 @@ import { neuBau, beiRuhe, an } from "../util.js";
 import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { hexLin } from "../../../app/geteilt/strassen.mjs";
 
-const HAEUSER_V = 3;   // = HAEUSER_V in app/kacheln3d_werk.mjs
+const HAEUSER_V = 4;   // = HAEUSER_V in app/kacheln3d_werk.mjs
 const ZH = 14.2, Z_NAH = 15.4, R_NAH = 420, KZ = 14, KN = 2 ** KZ;
 // an: in der Adresse gewünscht; aktiv: gerade gezeichnet (dann sind die alten Häuser aus); sch: Netze für die Schattenkarte
 export const HN = { an: typeof location !== "undefined" && /[?&]haeuser=neu/.test(location.search), aktiv: false, sch: { szene: null, anker: null, ams: 1 }, kacheln: 0, laedt: 0, fehler: 0, dreiecke: 0 };

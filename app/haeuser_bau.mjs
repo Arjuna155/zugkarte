@@ -133,6 +133,10 @@ function hausBauen(h, N, fern, gelaende) {
     if (!e) { const hl = Math.hypot(m[0], m[1]), n = [m[0] / hl, m[1] / hl]; e = { wand: true, helm: false, m: [0, 0, 0], T: [], n, d: q.reduce((s, p) => s + p[0] * n[0] + p[1] * n[1], 0) / 3 }; MAUERN.push(e); E.set("w" + MAUERN.length, e); }
     for (let k = 0; k < 3; k++) e.m[k] += m[k] * l; e.T.push(q);
   }
+  // Hallen, Perrondächer, Industrie- und Bürobauten: überwiegend flaches, grosses Dach → schräge Dachteile (Oberlichter, Ränder,
+  // Aufbauten) in Metall- oder Blechgrau statt in Ziegelrot (Zürich HB hatte rote Streifen auf dem Perrondach)
+  let flach = 0, schraeg = 0; for (const e of E.values()) if (!e.wand && !e.helm) { const l = Math.hypot(...e.m) / 2, nz = Math.abs(e.m[2]) / (2 * l || 1); if (nz > .985) flach += l; else schraeg += l; }
+  const grau = !w && !kirche && stil !== 4 && (flach > 2 * schraeg || (flach + schraeg > 2500 && flach > .35 * schraeg) || flach + schraeg > 6000 || (hoehe < 9 && flach + schraeg > 300 && flach > .3 * schraeg)), fdd = grau ? (flach + schraeg > 1500 ? METALL : wahl(GRAU, 3)) : fd;
   const GETEILT = new Map();   // Dach-Ecken je Haus gemeinsam (Normale 0 = der Shader rechnet sie aus der Fläche) → halb so viele Ecken
   for (const e of E.values()) {
     const l = Math.hypot(...e.m) || 1, m = e.m.map(a => a / l); let U = null, u0 = 1e9, W = 0, Hm = 0;
@@ -142,7 +146,7 @@ function hausBauen(h, N, fern, gelaende) {
         for (const t of e.T) for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], ua = U(a), ub = U(b); if ((ua <= u) !== (ub <= u)) { const z = a[2] + (b[2] - a[2]) * (u - ua) / (ub - ua); if (z > hi) hi = z; if (z < lo) lo = z; } } if (hi > -1e8) { O.push(hi); F.push(lo); } }
       if (O.length && W > 2.2) { O.sort((a, b) => a - b); F.sort((a, b) => a - b); const oben = O[Math.min(2, O.length - 1)]; if (oben - Math.max(F[F.length >> 1], zb) > 2.4) Hm = oben - zb; }
     }
-    const a = e.wand ? 1 : e.helm ? 4 : Math.abs(m[2]) > .985 ? 3 : 2, c = a === 1 ? fw : a === 3 ? fk : a === 4 ? fs_ : fd, nn = e.wand ? m.map(v => Math.round(v * 127)) : [0, 0, 0], wc = Math.min(65535, Math.round(W * 100)), hc = Math.max(0, Math.min(65535, Math.round(Hm * 100))), M = e.wand ? new Map() : GETEILT;
+    const a = e.wand ? 1 : e.helm ? 4 : Math.abs(m[2]) > .985 ? 3 : 2, c = a === 1 ? fw : a === 3 ? fk : a === 4 ? fs_ : fdd, nn = e.wand ? m.map(v => Math.round(v * 127)) : [0, 0, 0], wc = Math.min(65535, Math.round(W * 100)), hc = Math.max(0, Math.min(65535, Math.round(Hm * 100))), M = e.wand ? new Map() : GETEILT;
     for (const t of e.T) N.t(...t.map(q => { const k = (e.wand ? "" : c + ":" + a + ":") + Math.round(q[0] * 50) + "," + Math.round(q[1] * 50) + "," + Math.round(q[2] * 50); let j = M.get(k); if (j == null) { j = N.v(q[0], q[1], q[2], nn, U ? Math.max(0, Math.min(65535, Math.round((U(q) - u0) * 100))) : 0, wc, hc, Math.round(zb * 100), c, a, s, r); M.set(k, j); } return j; }));
   }
   return 1;

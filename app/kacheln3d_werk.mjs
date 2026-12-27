@@ -20,7 +20,7 @@ export const BAUWERKE_V = 1;  // auch in app/kacheln3d.js und web/src/karte/welt
 export const FAHRLEITUNG_V = 1;   // auch in app/kacheln3d.js und web/src/karte/fahrleitung.js
 export const AUTOBAHN_V = 1;      // auch in app/kacheln3d.js und web/src/karte/verkehr.js
 import { bauHaeuser, HAUS_TAFEL } from "./haeuser_bau.mjs";
-export const HAEUSER_V = 3;        // auch in app/kacheln3d.js und web/src/karte/haeuser.js
+export const HAEUSER_V = 4;        // auch in app/kacheln3d.js und web/src/karte/haeuser.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
