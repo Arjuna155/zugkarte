@@ -269,7 +269,7 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 - Test: /tmp/tw/ui.cjs (echte Echtzeitantwort als Mock, Kamera festgehalten, sonst zu langsam).
 
 ## Auswahl, Folgen, Baureihen (27.12.2026)
-- Gewähltes Fahrzeug behält seine echten Farben (vorher ganz gelb); `web/src/karte/auswahlring.js` zeichnet einen Ring am Boden (Band entlang der Wagen, Linie im Shader, mindestens 2 Bildpunkte breit). Eigene Ebene «auswahlring», kommt bei neuer Auswahl nach oben (über Gleise und Schatten), nachts über lichter.js. folgen.js fliegt je Klasse näher heran (`NAH`, Züge 17,3), nie weiter weg.
+- Gewähltes Fahrzeug behält seine echten Farben (vorher ganz gelb); `web/src/karte/auswahlring.js` zeichnet einen Ring am Boden (Band entlang der Wagen, Linie im Shader, mindestens 2 Bildpunkte breit). Eigene Ebene «auswahlring», kommt bei neuer Auswahl nach oben (über Gleise und Schatten), nachts über lichter.js. Jede Seite liegt für sich auf dem Gelände (alle ~8 m, höchstens 3 m hinauf), Tiefe im Shader 1,2 m zur Kamera hin (sonst schneiden Asphalt und Bodenwellen hinein). folgen.js fliegt je Klasse näher heran (`NAH`, Züge 17,3), nie weiter weg.
 - Der Formation-Dienst nennt Wagen meist ohne «RABe» («B524», «A5(512)», «At1(502)», «RBe514», «Bi») → `baureihe()` in modelle.js ordnet nach der Nummer zu (`NUMMERN`), sonst `REGELN`; vorher fuhren die meisten Triebzüge als neutrale Wagen. Oft hat jeder Wagen eine eigene Einheit (~40 %) → `einheiten()` trennt nur zwischen zwei Endwagen (`ENDWAGEN`), sonst Führerstände an jedem Wagen.
 
 ## Fahrleitungen (20.11.2026)

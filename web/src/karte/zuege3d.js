@@ -304,11 +304,11 @@ function ringEbene() {
       lichtAnmelden({ aktiv: () => this.ring.netz.visible, szene: this.ring.szene, matrix: this.l });   // auch nachts gut sichtbar
     },
     render(gl, args) {
-      const o = Z3.ursprung, W = o ? Z3.liste.filter(c => c.sel) : [], px = 78271.5 * Math.cos(K.map.getCenter().lat * Math.PI / 180) / 2 ** K.map.getZoom();
+      const o = Z3.ursprung, W = o ? Z3.liste.filter(c => c.sel) : [], s = o ? o.meterInMercatorCoordinateUnits() : 1, px = 78271.5 * Math.cos(K.map.getCenter().lat * Math.PI / 180) / 2 ** K.map.getZoom();
       // Kabinen und Sessel hängen am Seil → Ring auf dem Gelände darunter
-      if (!this.ring.setzen(W, px, W.length && W[0].haengt ? c => K.map.queryTerrainElevation(c.ll) : null)) return;
-      const s = o.meterInMercatorCoordinateUnits(); this.l.makeTranslation(o.x, o.y, o.z).scale(new THREE.Vector3(s, s, s));
-      this.cam.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(this.l); this.r.resetState(); this.r.render(this.ring.szene, this.cam);
+      if (!this.ring.setzen(W, px, W.length && W[0].haengt ? c => K.map.queryTerrainElevation(c.ll) : null, W.length && W[0].tr.cls !== "sch" && K.map.getTerrain() ? (x, y) => K.map.queryTerrainElevation(new maplibregl.MercatorCoordinate(o.x + x * s, o.y + y * s).toLngLat()) : null)) return;
+      this.l.makeTranslation(o.x, o.y, o.z).scale(new THREE.Vector3(s, s, s));
+      this.cam.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(this.l); this.ring.kamera(this.cam.projectionMatrix); this.r.resetState(); this.r.render(this.ring.szene, this.cam);
     }
   };
 }

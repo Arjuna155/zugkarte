@@ -4,13 +4,14 @@
 const N = 260;   // höchstens so viele Stützpunkte (Wagen × 2 + Enden)
 
 export function ringBauen() {
-  const g = new THREE.BufferGeometry(), pos = new Float32Array(N * 2 * 3), sv = new Float32Array(N * 2 * 2), ix = [];
-  for (let i = 0; i < N - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(N * 3 * 3), sv = new Float32Array(N * 3 * 2), ix = [];
+  for (let i = 0; i < N - 1; i++) for (const k of [0, 1]) { const a = i * 3 + k; ix.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); }   // links – Mitte – rechts
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("sv", new THREE.BufferAttribute(sv, 2)); g.setIndex(ix);
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
-    uniforms: { uR: { value: 3 }, uL: { value: 1 } },
-    vertexShader: "attribute vec2 sv; varying vec2 v; void main() { v = sv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    uniforms: { uR: { value: 3 }, uL: { value: 1 }, uKam: { value: new THREE.Vector3() } },
+    // Tiefe wie 1,2 m näher an der Kamera: Asphalt, Randsteine und Bodenwellen schneiden den Ring nicht an, Häuser und Fahrzeug verdecken ihn weiterhin
+    vertexShader: "attribute vec2 sv; varying vec2 v; uniform vec3 uKam; void main() { v = sv; gl_Position = projectionMatrix * vec4(position, 1.0); vec4 n = projectionMatrix * vec4(position + normalize(uKam - position) * 1.2, 1.0); gl_Position.z = n.z / n.w * gl_Position.w; }",
     fragmentShader: `varying vec2 v; uniform float uR, uL;
       void main() {
         float d = length(vec2(max(max(-v.x, v.x - uL), 0.0), v.y)), px = max(fwidth(d), 1e-4), w = max(0.3, px);
@@ -20,8 +21,9 @@ export function ringBauen() {
       }` });
   const netz = new THREE.Mesh(g, mat); netz.frustumCulled = false; netz.visible = false;
   const szene = new THREE.Scene(); szene.add(netz);
-  // wagen: Einträge aus Z3.liste in Fahrtreihenfolge (Spitze zuerst); px: Meter je Bildpunkt; boden(c): Höhe des Bodens oder null
-  function setzen(wagen, px, boden) {
+  // wagen: Einträge aus Z3.liste in Fahrtreihenfolge (Spitze zuerst); px: Meter je Bildpunkt; boden(c): Höhe des Bodens oder null;
+  // gelaende(x, y): Geländehöhe an einer Stelle – am Hang liegt so jede Seite des Rings für sich auf dem Boden
+  function setzen(wagen, px, boden, gelaende) {
     netz.visible = false; if (!wagen.length) return false;
     const P = []; let halb = 0;
     for (const c of wagen) {
@@ -33,14 +35,24 @@ export function ringBauen() {
     const R = Math.max(halb + 1.9, px * 7), A = R + Math.max(1, px * 3);
     // Enden um den Radius verlängern (Platz für die Rundungen)
     const vor = (a, b) => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / l * A, a[1] + (a[1] - b[1]) / l * A, a[2]]; };
-    const Q = [vor(P[0], P[1]), ...P, vor(P[P.length - 1], P[P.length - 2])], n = Q.length; let s = -A;
+    // dazwischen alle ~8 m ein Punkt (der Boden ist zwischen zwei Wagenenden selten gerade)
+    const F = [P[0]]; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], m = Math.min(12, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8)); for (let k = 1; k <= m; k++) F.push(a.map((v, j) => v + (b[j] - v) * k / m)); }
+    if (F.length > N - 2) F.length = N - 2;
+    const Q = [vor(F[0], F[1]), ...F, vor(F[F.length - 1], F[F.length - 2])], n = Q.length; let s = -A;
     for (let i = 0; i < n; i++) {
       const a = Q[Math.max(0, i - 1)], b = Q[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l, q = Q[i];
       if (i) s += Math.hypot(q[0] - Q[i - 1][0], q[1] - Q[i - 1][1]);
-      for (const sg of [0, 1]) { const f = sg ? A : -A, j = (i * 2 + sg) * 3; pos[j] = q[0] + nx * f; pos[j + 1] = q[1] + ny * f; pos[j + 2] = q[2]; sv[(i * 2 + sg) * 2] = s; sv[(i * 2 + sg) * 2 + 1] = f; }
+      for (const k of [0, 1, 2]) {
+        const f = (k - 1) * A, x = q[0] + nx * f, y = q[1] + ny * f, e = i * 3 + k; let z = q[2];
+        if (gelaende && k !== 1) { const t = gelaende(q[0] + nx * (k - 1) * R, q[1] + ny * (k - 1) * R); if (t != null && t + .45 > z && t < z + 3) z = t + .45; }   // viel höher = Tunnel/Einschnitt unter einer Brücke → nicht hinauf
+        pos[e * 3] = x; pos[e * 3 + 1] = y; pos[e * 3 + 2] = z; sv[e * 2] = s; sv[e * 2 + 1] = f;
+      }
     }
-    g.attributes.position.needsUpdate = g.attributes.sv.needsUpdate = true; g.setDrawRange(0, (n - 1) * 6);
+    g.attributes.position.needsUpdate = g.attributes.sv.needsUpdate = true; g.setDrawRange(0, (n - 1) * 12);
     mat.uniforms.uR.value = R; mat.uniforms.uL.value = s - A; netz.visible = true; return true;
   }
-  return { szene, setzen, netz };
+  // Lage der Kamera aus der Projektionsmatrix (Punkt mit x = y = w = 0)
+  const I = new THREE.Matrix4(), V = new THREE.Vector4();
+  function kamera(M) { I.copy(M).invert(); V.set(0, 0, 1, 0).applyMatrix4(I); mat.uniforms.uKam.value.set(V.x / V.w, V.y / V.w, V.z / V.w); }
+  return { szene, setzen, netz, kamera };
 }
