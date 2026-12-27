@@ -1,4 +1,4 @@
-// Kamera folgt einem Fahrzeug (Zug, Tram, Schiff, Bus, Bergbahn): nach dem Antippen fliegt die Kamera in 1,4 s hin
+// Kamera folgt einem Fahrzeug (Zug, Tram, Schiff, Bus, Bergbahn): nach dem Antippen fliegt die Kamera in 1,4–2,6 s hin
 // (nah genug für die 3D-Modelle) und hält das Fahrzeug danach in der Bildmitte. Zoomen, Drehen und Neigen bleiben frei;
 // Verschieben mit der Hand, «Auswahl aufheben» oder das Ende der Fahrt beenden das Folgen.
 // Die Kamera wird mit jumpTo(…, {folgen: true}) gesetzt; Ebenen, die nach dem Verschieben neu aufbauen (beiRuhe in
@@ -12,13 +12,16 @@ import { wgs, melde } from "../util.js";
 
 export const FOLGE = { an: false };
 let ziel = null, start = null, t0 = 0, weitAb = null, zuletzt = null, introFertig = false;
-const P = {}, DAUER = 1400;
+const P = {};
+let dauer = 1400;
+// so nah fliegt die Kamera mindestens heran (wer schon näher ist, bleibt dort): lange Züge etwas weiter weg als Trams und Busse
+const NAH = { tr: 17.6, bus: 17.8, bb: 17.2, sch: 16.8 }, NAH_ZUG = 17.3, NEIGUNG = 60;
 
 export function folgen(tr, o) {
   const m = K.map; if (!m) return;
   ziel = { tr, o }; FOLGE.an = true; t0 = performance.now(); weitAb = null; zuletzt = null; introFertig = false;
-  const z = m.getZoom(), pi = m.getPitch();
-  start = { c: m.getCenter(), z, p: pi, zz: z < 13.5 ? 15.3 : z, pz: K.mit3d && pi < 40 ? 55 : pi };
+  const z = m.getZoom(), pi = m.getPitch(), zz = Math.max(z, NAH[tr.cls] || NAH_ZUG); dauer = Math.min(2600, 1400 + 250 * (zz - z));
+  start = { c: m.getCenter(), z, p: pi, zz, pz: K.mit3d && pi < 40 ? NEIGUNG : pi };
   melde("folgen", true);
 }
 export function folgenAus() { if (!FOLGE.an) return; FOLGE.an = false; ziel = null; melde("folgen", false); }
@@ -29,7 +32,7 @@ export function folgeBild(now) {
   if (!S.sel || S.sel.tr !== ziel.tr) { folgenAus(); return; }
   const rt = rtFor(ziel.tr, ziel.o), p = rt && rt.canc ? null : trainPos(ziel.tr, zh(S.simMs).t + ziel.o, rt, P);
   if (!p) { folgenAus(); return; }   // Fahrt zu Ende
-  const ll = wgs(p.x, p.y), u = Math.min(1, (now - t0) / DAUER), e = (1 - Math.cos(u * Math.PI)) / 2;
+  const ll = wgs(p.x, p.y), u = Math.min(1, (now - t0) / dauer), e = (1 - Math.cos(u * Math.PI)) / 2;
   if (u >= 1 && introFertig && zuletzt) {   // nur bewegen, wenn sich das Fahrzeug um mindestens ½ Bildpunkt verschoben hat
     const a = m.project(zuletzt), b = m.project(ll); if (Math.hypot(a.x - b.x, a.y - b.y) < .5) return;
   }

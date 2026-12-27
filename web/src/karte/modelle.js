@@ -401,10 +401,21 @@ const REGELN=[
   [/RABe?_?501|Giruno/i,"giruno"],[/RABD?e_?502|Twindexx|FV.?Dosto/i,"fvdosto"],[/RABD?e_?500|ICN/i,"icn"],[/RABe?_?503|ETR.?610|Astoro/i,"astoro"],
   [/RABe?_?51[12]|KISS/i,"dosto_rv"],[/RABe?_?514|DTZ/i,"dtz"],[/RABe?_?515|MUTZ/i,"mutz"],[/RABe?_?525|NINA|RABe?_?52[78]|MIKA|RABe?_?535|Lötschberger/i,"bls_flirt"],
   [/RABe?_?52[1234]|FLIRT/i,"flirt"],[/RABe?_?526.?[012]\d\d|Traverso/i,"traverso"],[/RABe?_?52[06]|GTW/i,"gtw"],[/RBDe?_?56[0-2]|Domino|NPZ/i,"domino"],
-  [/Re_?4[6]0|Re_?465/i,"re460"],[/Re_?4[24]0|Re_?474|Re_?482|Re_?620|Re_?4\/4|Lok/i,"lok"],
+  [/Re_?4[6]0|Re_?465/i,"re460"],[/Re_?4[24]0|Re_?474|Re_?482|Re_?620|Re_?450|Re_?4\/4|Lok/i,"lok"],
   [/ABe_?8\/12|Allegra|ABe_?4\/16|Capricorn/i,"allegra"],[/Ge_?4\/4/i,"rhb_lok"],[/ABe_?1[3-6]0|ADLER|FINK|SPATZ/i,"zb"],
   [/TGV|Lyria|Euroduplex/i,"tgv"],[/ICE|BR_?4\d\d/i,"ice"],[/Railjet|RJ|Taurus|1116|1216/i,"railjet"],
   [/IC2000|IC.?2000|DB?z|AB?z|Bt_?IC|DPZ|Doppelstock/i,"ic2000"],[/EW.?IV|Bpm|Apm|WRm|Bt/i,"ew4"]];
+// Der Dienst nennt die Wagen meist ohne «RABe»: «B524», «Bt523-TRN», «A5(512)», «At1(502)», «ABt526 AKL» … → nach der Baureihennummer
+// (live geprüft 27.12.2026; vorher fuhren sie als neutrale Reisezugwagen)
+const NUMMERN=[[/526 ?A[JK]/,"thurbo"],[/526/,"traverso"],[/520/,"gtw"],[/52[1-47]|533|31500/,"flirt"],[/51[12]/,"dosto_rv"],[/514/,"dtz"],[/50[2]/,"fvdosto"],[/501/,"giruno"],[/503/,"astoro"],[/(130|150|160|161|162)/,"zb"],[/413/,"ice"],[/2N2/,"tgv"],[/2E/,"ic2000"]];
+function baureihe(v,w){const y=v.typ,m=/^RABe/.test(y)?null:/^(?:R?[ABDWR]+[a-z]*|ET)(?:\d{0,2}\(|\d_)?(5[0-3]\d|31500|1[3-6]\d|413|2N2|2E)(?!\d)([^]*)$/.exec(y);
+  if(m){const t=m[1]+m[2],n=NUMMERN.find(r=>r[0].test(t));if(n){if(n[1]==="traverso"&&w.some(q=>/526/.test(q.typ)&&!/^[A-Z]*t/.test(q.typ)&&Math.abs(q.L-16.1)<.2))return "flirt";return n[1]}}   // SOB: FLIRT (Mittelwagen 16,1 m) oder Traverso (17,5 m)
+  if(/^[AB]+R?p/.test(y)&&v.L>28&&w.some(q=>/\(41\d\)/.test(q.typ)))return "ice";
+  if(/^(RBDe|ABt|B|Bt|A|AB)\b/.test(y)&&w.some(q=>/^RBDe/.test(q.typ)))return "domino";   // RBDe + B + ABt
+  if(w.some(q=>q.typ==="Bi")){   // RhB: Capricorn (Be … At, ohne Lok) bzw. Wagen hinter Allegra oder Lok
+    if(/^ABe/.test(y))return "allegra";if(/^Ge/.test(y))return "rhb_lok";return w.some(q=>/^(Ge|ABe)/.test(q.typ))?"rhb_wagen":"allegra"}
+  if(/^(AB|B-NDW|Bt)\+?$/.test(y)&&w.some(q=>/^Re450/.test(q.typ)))return "ic2000";   // Zürcher Doppelstock-Pendelzug
+  return (REGELN.find(r=>r[0].test(y))||[0,v.k==="X"?"lok":"wagen"])[1]}
 // Rückfall nach Unternehmen / Linie, wenn keine Formation bekannt ist
 const AG_FAMILIE={"11":"flirt","65":"thurbo","33":"bls_flirt","82":"traverso","72":"allegra","86":"zb","78":"flirt","22":"schmalspur","88":"schmalspur","35":"schmalspur","48":"schmalspur","93":"schmalspur","55":"schmalspur","23":"schmalspur","43":"schmalspur","29":"schmalspur","53":"schmalspur"};
 
@@ -428,21 +439,26 @@ function rueckfall(cat,linie,ag,zahl){const fv=/^(IC|IR|EC|ICE|TGV|RJX|RJ|EN|NJ)
   return wagen}
 // Formation (Kompaktformat vom Server) → Wagenliste
 function ausFormation(s){if(!s)return null;const w=s.split(";").map(q=>{const a=q.split(",");return {typ:a[0],L:+a[1]||0,k:a[2]||"2",g:+a[3]||0,von:a[4]?+a[4]:0,bis:a[5]?+a[5]:0}});
-  for(const v of w){v.f=(REGELN.find(r=>r[0].test(v.typ))||[0,v.k==="X"?"lok":"wagen"])[1];if(!v.L)v.L=T[v.f].typischL[0]}
+  for(const v of w){v.f=baureihe(v,w);if(!v.L)v.L=T[v.f].typischL[0]}
   return w}
 
 // Wagenliste → Bauteile: je Wagen Baureihe, Länge, Führerstände, Türen, Drehgestelle
-function wagenTeile(wagen){const n=wagen.length;
+// Triebzug-Einheiten: der Formation-Dienst gibt oft (~40 % der Züge) jedem Wagen eine eigene Einheit → dann getrennt nur dort,
+// wo zwei Endwagen (Bt, ABt, RBDe …) zusammenstossen und der vordere nicht selbst schon der Anfang seiner Einheit ist
+const ENDWAGEN=/^(A?B?D?t|RBDe|R[AB]e514|Be$|ET)/;
+function einheiten(w){let e=0,von=0;return w.map((v,i)=>{const a=w[i-1];
+  if(a&&(a.f!==v.f||(a.g!==v.g&&(!T[v.f].strom||T[v.f].rolle==="lok"||(ENDWAGEN.test(a.typ||"")&&ENDWAGEN.test(v.typ||"")&&i-1>von))))){e++;von=i}return e})}
+function wagenTeile(wagen){const n=wagen.length,EH=einheiten(wagen);
   return wagen.map((v,i)=>{const t=T[v.f],vorher=wagen[i-1],nachher=wagen[i+1];
-    const gleichV=vorher&&vorher.g===v.g&&vorher.f===v.f,gleichH=nachher&&nachher.g===v.g&&nachher.f===v.f;
+    const gleichV=vorher&&EH[i-1]===EH[i],gleichH=nachher&&EH[i+1]===EH[i];
     const istLok=t.rolle==="lok";
     // Führerstand: Triebzug an den Einheitsenden; Lok immer; Wagenzug: Steuerwagen (Bt/«t» im Typ) am Zugende
     let kabV=istLok||(!gleichV&&t.strom&&!istLok),kabH=istLok||(!gleichH&&t.strom&&!istLok);
     if(!t.strom&&!istLok){const steuer=/t(_|$)|Bt|ABt/i.test(v.typ||"");if(steuer){kabV=!vorher;kabH=!nachher&&!kabV}}
     const sp=t.spalt||.3,L=Math.max(3,v.L-sp*1.7),art=!!t.jak;   // Kasten etwas kürzer als über Puffer
     const tuerAbst=L>20?L/2-3.2:L/2-2.2,tueren=t.tram?(L>=4?[kabV?-.8:kabH?.8:0]:[]):istLok?[]:L<8?[]:t.id==="ew4"||t.id==="wagen"||t.id==="rhb_wagen"?[L/2-.9,-L/2+.9]:[tuerAbst,-tuerAbst];
-    return {T:t,L,k:v.k,kabV,kabH,tueren,rolle:istLok?"lok":"wagen",jakobs:art?{v:gleichV,h:gleichH}:null,spalt:sp,strom:t.strom===2||(t.strom&&i===mitteDerEinheit(wagen,i))?1:0}})}
-function mitteDerEinheit(w,i){let a=i,b=i;while(a>0&&w[a-1].g===w[i].g&&w[a-1].f===w[i].f)a--;while(b<w.length-1&&w[b+1].g===w[i].g&&w[b+1].f===w[i].f)b++;return Math.floor((a+b)/2)}
+    return {T:t,L,k:v.k,kabV,kabH,tueren,rolle:istLok?"lok":"wagen",jakobs:art?{v:gleichV,h:gleichH}:null,spalt:sp,strom:t.strom===2||(t.strom&&i===mitteDerEinheit(EH,i))?1:0}})}
+function mitteDerEinheit(E,i){return Math.floor((E.indexOf(E[i])+E.lastIndexOf(E[i]))/2)}
 
 // Geometrie eines Wagens (zwischengespeichert nach Baureihe, Länge und Führerständen)
 const CACHE={};

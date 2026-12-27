@@ -9,6 +9,7 @@ import { ladeThree, szeneMitLicht, gemeinsamerZeichner, schattenWerfer, ohneUmke
 import { VOR_3D } from "./tageszeit.js";
 import { lichtAnmelden, fahrzeugLichtMaterial } from "./lichter.js";
 import { einrasten, gleisFolgen, gleisNah, ebeneWaehlen } from "./gleise.js";
+import { ringBauen } from "./auswahlring.js";
 import { DECK, deckHoehe } from "./decks.js";
 import { busAufBruecke } from "./strassen.js";
 import { ebene } from "../ui/ebenen.js";
@@ -155,7 +156,7 @@ const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
 const Z_FEIN = 16;
 export function z3Beginn() { const zz = K.map.getZoom(); Z3.fein = Z3.fein ? zz >= Z_FEIN - .3 : zz >= Z_FEIN; Z3.liste = []; Z3.ursprung = mc(K.map.getCenter()); Z3.ms = Z3.ursprung.meterInMercatorCoordinateUnits(); Z3.hBudget = Z3.hMax || 2; Z3.hBis = performance.now() + (Z3.hMs || 8);   // hMax/hMs: in Tests (langsames Zeichnen) höher
   const c = K.map.getCanvas(), mpp = 40075016 * Math.cos(K.map.getCenter().lat * Math.PI / 180) / (512 * 2 ** K.map.getZoom()); Z3.prioR = .6 * Math.hypot(c.clientWidth, c.clientHeight) * mpp; }
-export function z3Ende() { }
+export function z3Ende() { ringNachOben(K.map); }
 // Wagen eines Zuges: Lage, Richtung und Neigung jedes Wagens
 export function z3Zug(tr, o, p, isSel, rt) {
   const bus = tr.cls === "bus", tram = tr.cls === "tr" || bus, schiff = tr.cls === "sch", bb = tr.cls === "bb", zug = !tram && !schiff && !bb;   // Bus: wie Tram (Spitze an der Haltestelle), ohne Gleis
@@ -208,7 +209,7 @@ export function z3Zug(tr, o, p, isSel, rt) {
     const t = Z.teile[0], lj = amEnde ? nL - 1 : j, f = amEnde ? 1 : p.moving ? p.f : 0, A = tr.st[lj], E2 = tr.st[lj + 1]; if (!E2) return false;
     const z = seilHoehe(B.SN[A.i], B.SN[E2.i], f); if (z === null) return false;
     const pm = punkt(pf, basis), pv = punkt(pf, basis + .05), ph = punkt(pf, basis - .05), llm = wgs(pm[0], pm[1]), mm = mc(llm), mv = mc(wgs(pv[0], pv[1])), mh = mc(wgs(ph[0], ph[1]));
-    Z3.liste.push({ g: ZM.schluessel(t.W), geo: ZM.bauWagen(t.W), x: (mm.x - os.x) / ms, y: (mm.y - os.y) / ms, z, dreh: Math.atan2((mv.y - mh.y) / ms, (mv.x - mh.x) / ms), neig: 0, sel: isSel, ll: llm, tr, o });
+    Z3.liste.push({ g: ZM.schluessel(t.W), geo: ZM.bauWagen(t.W), x: (mm.x - os.x) / ms, y: (mm.y - os.y) / ms, z, dreh: Math.atan2((mv.y - mh.y) / ms, (mv.x - mh.x) / ms), neig: 0, haengt: true, sel: isSel, ll: llm, tr, o });
     return true;
   }
   // Züge und Trams: einmal an der Spitze auf ein Kartengleis setzen und die Wagen diesem Gleis nach hinten folgen lassen
@@ -289,6 +290,29 @@ export function z3Zug(tr, o, p, isSel, rt) {
 // Klick auf einen Wagen
 Z3.wagenBei = pt => { let best = null, bd = 30 * 30; for (const c of Z3.liste) { const q = K.map.project(c.ll), d = (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2; if (d < bd) { bd = d; best = c; } } return best; };
 
+// Ring um das gewählte Fahrzeug: eigene Ebene, die bei jeder neuen Auswahl nach oben kommt (über Gleise und Schatten, unter der Nacht)
+let ringFuer = null;
+function ringNachOben(m) {
+  const c = Z3.liste.find(c => c.sel), tr = c ? c.tr : null; if (tr === ringFuer) return; ringFuer = tr;
+  if (tr) { const v = VOR_3D(); if (!m.getLayer("auswahlring")) m.addLayer(ringEbene(), v); else m.moveLayer("auswahlring", v); }
+}
+function ringEbene() {
+  return {
+    id: "auswahlring", type: "custom", renderingMode: "3d",
+    onAdd(m, gl) {
+      this.r = gemeinsamerZeichner(m, gl); this.cam = new THREE.Camera(); this.ring = ringBauen(); this.l = new THREE.Matrix4();
+      lichtAnmelden({ aktiv: () => this.ring.netz.visible, szene: this.ring.szene, matrix: this.l });   // auch nachts gut sichtbar
+    },
+    render(gl, args) {
+      const o = Z3.ursprung, W = o ? Z3.liste.filter(c => c.sel) : [], px = 78271.5 * Math.cos(K.map.getCenter().lat * Math.PI / 180) / 2 ** K.map.getZoom();
+      // Kabinen und Sessel hängen am Seil → Ring auf dem Gelände darunter
+      if (!this.ring.setzen(W, px, W.length && W[0].haengt ? c => K.map.queryTerrainElevation(c.ll) : null)) return;
+      const s = o.meterInMercatorCoordinateUnits(); this.l.makeTranslation(o.x, o.y, o.z).scale(new THREE.Vector3(s, s, s));
+      this.cam.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(this.l); this.r.resetState(); this.r.render(this.ring.szene, this.cam);
+    }
+  };
+}
+
 function z3Ebene() {
   return {
     id: "zuege3d", type: "custom", renderingMode: "3d",
@@ -297,7 +321,6 @@ function z3Ebene() {
       this.r = gemeinsamerZeichner(m, gl);
       this.mat = ohneUmkehr(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); this.netze = new Map();
       this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(0, 0, 0, "ZYX"); this.V = new THREE.Vector3(); this.S = new THREE.Vector3(1, 1, 1); this.SH = new THREE.Matrix4();
-      this.weiss = new THREE.Color(1, 1, 1); this.gelb = new THREE.Color(1, .82, .35);
       this.seile = new Map(); this.seilMat = new THREE.LineBasicMaterial({ color: 0x2f353a });
       this.lichtM = new THREE.Matrix4(); lichtAnmelden({ aktiv: () => Z3.liste.length > 0, szene: this.szene, matrix: this.lichtM, ueber: fahrzeugLichtMaterial() });   // Fenster leuchten nachts
     },
@@ -332,13 +355,13 @@ function z3Ebene() {
         if (!n || n.instanceMatrix.count < bedarf) {
           if (n) { this.szene.remove(n); n.dispose(); }
           n = new THREE.InstancedMesh(c.geo, this.mat, Math.max(8, bedarf * 2)); n.frustumCulled = false;
-          n.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n.instanceMatrix.count * 3).fill(1), 3); this.netze.set(c.g, n); this.szene.add(n);
+          this.netze.set(c.g, n); this.szene.add(n);
         }
         const i = idx.get(c.g) || 0; idx.set(c.g, i + 1); this.E.set(0, c.scher ? 0 : -c.neig, c.dreh); this.Q.setFromEuler(this.E); this.V.set(c.x, c.y, c.z); this.M.compose(this.V, this.Q, this.S);
         if (c.scher) { const k = Math.tan(c.neig); this.SH.set(1, 0, 0, 0, 0, 1, 0, 0, k, 0, 1, 0, 0, 0, 0, 1); this.M.multiply(this.SH); }   // Standseilbahn: Wände bleiben senkrecht
-        n.setMatrixAt(i, this.M); n.setColorAt(i, c.sel ? this.gelb : this.weiss);
+        n.setMatrixAt(i, this.M);
       }
-      for (const [g, n] of this.netze) if (zahl.has(g)) { n.count = zahl.get(g); n.instanceMatrix.needsUpdate = true; n.instanceColor.needsUpdate = true; }
+      for (const [g, n] of this.netze) if (zahl.has(g)) { n.count = zahl.get(g); n.instanceMatrix.needsUpdate = true; }
       const s = o.meterInMercatorCoordinateUnits();
       const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), l = new THREE.Matrix4().makeTranslation(o.x, o.y, o.z).scale(new THREE.Vector3(s, s, s));   // lokal: x Ost, y Süd, z hoch (Meter)
       this.lichtM.copy(l); schattenWerfer(this.szene, l); this.cam.projectionMatrix = m.multiply(l); this.r.resetState(); this.r.render(this.szene, this.cam);
