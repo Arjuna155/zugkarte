@@ -1,6 +1,6 @@
-// Echte Gebäude von swisstopo (Versuch 27.12.2026): nur mit ?haeuser=neu in der Adresse und nur in Zürich. Kacheln fertig
+// Echte Gebäude von swisstopo (Versuch 27.12.2026): nur mit ?haeuser=neu in der Adresse, ganze Schweiz. Kacheln fertig
 // vom Server (/api/3d/haeuser bzw. haeuserfern, app/haeuser_bau.mjs). Ersetzt dort die Klötze der Grundkarte
-// (fill-extrusion «gebaeude-3d») samt Dächern, Fenstern und Schattenklötzen aus daecher.js; ausserhalb bleibt alles wie bisher.
+// (fill-extrusion «gebaeude-3d») samt Dächern, Fenstern und Schattenklötzen aus daecher.js.
 // Fenster, Türen, Läden, Sockel malt der Shader auf die Mauern (keine einzelnen Fenster-Objekte). Schatten fallen auch auf
 // Mauern und Dächer (Schattenkarte von schatten.js). Nachts zeichnet lichter.js dasselbe Netz nochmals, nur die brennenden Fenster.
 import { K } from "./karte.js";
@@ -12,9 +12,8 @@ import { neuBau, beiRuhe, an } from "../util.js";
 import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { hexLin } from "../../../app/geteilt/strassen.mjs";
 
-const HAEUSER_V = 2;   // = HAEUSER_V in app/kacheln3d_werk.mjs
+const HAEUSER_V = 3;   // = HAEUSER_V in app/kacheln3d_werk.mjs
 const ZH = 14.2, Z_NAH = 15.4, R_NAH = 420, KZ = 14, KN = 2 ** KZ;
-const GEBIET = { x0: Math.floor((8.44 + 180) / 360 * KN), x1: Math.floor((8.63 + 180) / 360 * KN), w: 47.32, n: 47.43 };   // wie ZUERICH in app/kacheln3d.js
 // an: in der Adresse gewünscht; aktiv: gerade gezeichnet (dann sind die alten Häuser aus); sch: Netze für die Schattenkarte
 export const HN = { an: typeof location !== "undefined" && /[?&]haeuser=neu/.test(location.search), aktiv: false, sch: { szene: null, anker: null, ams: 1 }, kacheln: 0, laedt: 0, fehler: 0, dreiecke: 0 };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
@@ -55,7 +54,7 @@ function aufraeumen(behalten) {
 
 // ---- Material ----
 // Fassade: c = Farbe, licht = Anteil brennendes Fenster. vW = (Lage auf der Mauer, Höhe über Boden, Mauerbreite, Traufhöhe),
-// vE = (Fläche: 1 Mauer, 2 Schrägdach, 3 Flachdach, 4 Turmhelm; Stil: 0 Haus, 1 Geschäftshaus, 2 Kirche, 3 offen; Zufall; Laden 0 = keine)
+// vE = (Fläche: 1 Mauer, 2 Schrägdach, 3 Flachdach, 4 Turmhelm; Stil: 0 Haus, 1 Geschäftshaus, 2 Kirche, 3 offen, 4 Holzhaus; Zufall; Laden 0 = keine)
 const KOPF_V = "attribute vec4 farbe; attribute vec4 wa; attribute vec4 ex; varying vec4 vW; flat varying vec4 vE; varying vec3 vP; varying vec3 vC;";
 const SETZ_V = "vW = wa; vE = ex; vP = position; vC = farbe.rgb * farbe.rgb;";
 const FASSADE = `varying vec4 vW; flat varying vec4 vE; varying vec3 vP; varying vec3 vC; uniform vec3 uLad[6]; uniform float uAnteil;
@@ -63,9 +62,12 @@ float zf(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 
 float kante(float d, float w){ return clamp(d / max(w, 1e-4) + .5, 0., 1.); }
 float kasten(vec2 p, vec2 h, vec2 w){ return kante(h.x - abs(p.x), w.x) * kante(h.y - abs(p.y), w.y); }
 vec3 fassade(out float licht){
-  vec3 c = vC; licht = 0.; float art = vE.x, stil = vE.y, sam = vE.z;
+  vec3 c = vC; licht = 0.; float art = vE.x, stil = vE.y, sam = vE.z; bool holz = stil > 3.5; if (holz) stil = 0.;
   if (art < 1.5) {
     float u = vW.x, h = vW.y, W = vW.z, H = vW.w; vec2 fw = vec2(max(fwidth(u), 1e-3), max(fwidth(h), 1e-3)); float nah = 1. - smoothstep(.35, 1.1, max(fw.x, fw.y));
+    if (holz) {   // Holzhaus: verputztes Erdgeschoss, darüber Bretter
+      float br = fract(h * 5.), bw = fwidth(h * 5.); vec3 hz = c * mix(1., .80 + .28 * smoothstep(0., .25, br), 1. - smoothstep(.3, .9, bw)) * (.93 + .14 * zf(vec3(floor(h * 5.), sam, 1.)) * (1. - smoothstep(.3, .9, bw)));
+      c = mix(vec3(.80, .77, .70), hz, kante(h - 3.1, fw.y)); }
     c *= mix(.80, 1., smoothstep(-.5, 7., h));   // Mauerfuss dunkler
     if (stil < 1.5 && H > 2.4) {
       float EG = stil > .5 ? 4.2 : 3.4, ST = stil > .5 ? 3.5 : 2.95, zb = stil > .5 ? 2.5 : 2.75, n = max(1., floor((W - .5) / zb)), B = W / n, sp = floor(u / B), x = (fract(u / B) - .5) * B;
@@ -112,7 +114,7 @@ if (vE.x > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), .9
     outgoingLight *= 1. - uSt * s / 9. * smoothstep(0., .3, nl) * (1. - smoothstep(.82, 1., max(abs(vS.x), abs(vS.y)))); } }
 #include <opaque_fragment>`);
   };
-  haus.customProgramCacheKey = () => "haeuser2";
+  haus.customProgramCacheKey = () => "haeuser3";
   const nacht = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, uniforms: { uLad: U.uLad, uAnteil: U.uAnteil, uNacht: { value: 0 } },
     vertexShader: KOPF_V + "void main(){ " + SETZ_V + " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: FASSADE + "\nuniform float uNacht; void main(){ if (vE.x > 1.5) discard; float l; fassade(l); if (l < .02) discard; gl_FragColor = vec4(1., .80, .50, l * uNacht); }" });
@@ -163,7 +165,7 @@ export function haeuserStarten() {
   };
   const wartetNoch = () => { if (wartet) return; wartet = true; setTimeout(() => { wartet = false; zeigen(); }, 60); };
   const N = neuBau(map, "haeuser", async () => {
-    const c = map.getCenter(), m = mc(c), drin = map.getZoom() >= ZH && c.lat > GEBIET.w && c.lat < GEBIET.n && Math.floor(m.x * KN) >= GEBIET.x0 && Math.floor(m.x * KN) <= GEBIET.x1;
+    const m = mc(map.getCenter()), drin = map.getZoom() >= ZH;
     if (!drin) { noetig = []; if (ebene) ebene.setze([]); schalten(false); return; }
     await ladeThree(); if (!MAT) { MAT = materialien(); schnee(); } if (!ebene) { ebene = schicht(); map.addLayer(ebene, VOR_3D()); }
     const ms = m.meterInMercatorCoordinateUnits(), R = umkreis(map), r = R * ms, L = [];

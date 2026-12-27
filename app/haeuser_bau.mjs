@@ -8,7 +8,7 @@ import { createRequire } from "module";
 import { MeshoptSimplifier as MS } from "./vendor/meshopt/meshopt_simplifier.mjs";
 import { Netz } from "./geteilt/netze.mjs";
 import { hexLin } from "./geteilt/strassen.mjs";
-import { WAHRZEICHEN } from "./geteilt/wahrzeichen.mjs";
+import { WAHRZEICHEN, GEGENDEN } from "./geteilt/wahrzeichen.mjs";
 const require = createRequire(import.meta.url);
 const WURZEL = process.env.ZK_HAEUSER_URL || "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json";
 const R = Math.PI / 180, TAG = 86400e3, UA = { "User-Agent": "ZugKarte (3d-swiss.ch)" };
@@ -19,14 +19,19 @@ const FASSADEN = ["#efe7d6", "#e8d9bd", "#f3eee3", "#e3cfae", "#dcd6c8", "#ecdcc
 const ZIEGEL = ["#a5664f", "#976050", "#b0745a", "#87584a", "#a3705a", "#7b5a4e", "#926453", "#8a6a5c"].map(T), GRAU = ["#6d7177", "#7d7a76", "#5f6468"].map(T);
 const KIES = ["#c3beb2", "#b5b0a5", "#cdc8bd", "#a9aaa4"].map(T), KIRCHE = T("#ddd5c4"), OFFEN = T("#cfccc4"), METALL = T("#8e9493");
 const WZ = WAHRZEICHEN.map(w => ({ ...w, wand: T(w.wand), dach: T(w.dach), spitz: T(w.spitz || w.dach), flach: w.flach ? T(w.flach) : null }));
+const HOLZ = ["#8a6242", "#7a5236", "#95704d", "#6b4a33", "#a07c58"].map(T), BERGDACH = ["#5f5a55", "#6b655f", "#574f49", "#736a60"].map(T);
+const STEIN = ["#c9c0ae", "#b9b09f", "#d5cbb6", "#aaa294"].map(T), PLATTEN = ["#8b8a86", "#7d7c79", "#96948e"].map(T), ENGADIN = ["#f1ece0", "#ece3d0", "#f4f0e8", "#e6d9c0", "#e9ddc9"].map(T);
+const GEG = GEGENDEN.map(g => ({ g: g.g, fassaden: g.fassaden.map(T) }));
 export const HAUS_TAFEL = TAFEL;
 const zufall = (n, k) => { let h = (n ^ (k * 2654435761)) | 0; h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
-// ---- Dateien holen (auf der Platte zwischengespeichert) ----
+// ---- Dateien holen (auf der Platte zwischengespeichert), gebremst: höchstens 30 Abfragen/s, damit swisstopo nicht überlastet wird ----
+const TAKT = 1000 / (+process.env.ZK_HAEUSER_PRO_S || 30); let naechsterStart = 0;
+const bremsen = () => { const j = Date.now(), t = Math.max(j, naechsterStart); naechsterStart = t + TAKT; return t > j ? new Promise(o => setTimeout(o, t - j)) : null; };
 async function holen(url, datei, tage) {
   try { const st = fs.statSync(datei); if (Date.now() - st.mtimeMs < tage * TAG) return fs.readFileSync(datei); } catch { }
   for (let v = 0; v < 3; v++) {
-    try { const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) }); if (r.status === 404) return null; if (!r.ok) throw new Error("HTTP " + r.status + " (Gebäude)");
+    try { await bremsen(); const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) }); if (r.status === 404) return null; if (!r.ok) throw new Error("HTTP " + r.status + " (Gebäude)");
       const b = Buffer.from(await r.arrayBuffer()); fs.mkdirSync(path.dirname(datei), { recursive: true }); fs.writeFileSync(datei + ".tmp", b); fs.renameSync(datei + ".tmp", datei); return b; }
     catch (e) { if (v === 2) throw e; await new Promise(o => setTimeout(o, 1500 * (v + 1))); }
   }
@@ -105,10 +110,12 @@ function hausBauen(h, N, fern, gelaende) {
   I = MS.simplify(I, P, 3, 3, fern ? 1 : .2, ["ErrorAbsolute", "Prune"])[0]; if (!I.length) return 0;
   // Aussehen
   let key = 0; for (const c of h.uuid) key = Math.imul(key, 31) + c.charCodeAt(0) | 0; const zf = k => zufall(key, k);
-  const w = WZ.find(e => e.egid && e.egid.includes(h.egid)) || WZ.find(e => e.ort && Math.hypot(mx - h.lokal(e.ort)[0], my - h.lokal(e.ort)[1]) < e.ort[2] && hoehe > 8);
-  const kirche = /Sakral|Turm/.test(h.art), offen = /Offen|Flug|Mauer/.test(h.art), stil = w ? w.stil : kirche ? 2 : offen ? 3 : (hoehe > 19 || zf(9) > .93) && zf(5) > .45 ? 1 : 0;
-  const wahl = (L, k) => L[Math.floor(zf(k) * L.length)], fw = w ? w.wand : kirche ? KIRCHE : offen ? OFFEN : wahl(FASSADEN, 1), fd = w ? w.dach : offen ? METALL : zf(2) < .86 ? wahl(ZIEGEL, 3) : wahl(GRAU, 3), fk = w && w.flach != null ? w.flach : offen ? METALL : wahl(KIES, 4), fs_ = w ? w.spitz : fd;
-  const s = stil | (stil === 0 && zf(8) < .5 ? (1 + Math.floor(zf(6) * 6)) << 3 : 0), r = Math.floor(zf(7) * 255);
+  const w = WZ.find(e => e.egid && e.egid.includes(h.egid)) || WZ.find(e => { if (!e.ort || hoehe < (e.hoch || 8) || (e.sakral && !/Sakral/.test(h.art))) return false; const q = h.lokal(e.ort); return Math.hypot(mx - q[0], my - q[1]) < e.ort[2]; });
+  // Bauweise der Gegend: Holzhäuser in den Bergen (ab ~850 m immer mehr), Tessin und Südtäler Stein mit Plattendächern, Engadin verputzt
+  const [lng, lat] = h.ort, sued = lat < 46.5 && lng > 8.35 && lng < 9.35, engadin = lng > 9.62 && lat > 46.3 && lat < 46.95 && boden > 1000, berg = Math.max(0, Math.min(1, (boden - 850) / 450)), geg = GEG.find(e => lng > e.g[0] && lng < e.g[2] && lat > e.g[1] && lat < e.g[3]);
+  const kirche = /Sakral|Turm/.test(h.art), offen = /Offen|Flug|Mauer/.test(h.art), holz = !w && !kirche && !offen && hoehe < 17 && !sued && zf(10) < berg * (engadin ? .12 : .72), stil = w ? w.stil : kirche ? 2 : offen ? 3 : holz ? 4 : (hoehe > 19 || zf(9) > .93) && zf(5) > .45 ? 1 : 0;
+  const wahl = (L, k) => L[Math.floor(zf(k) * L.length)], fw = w ? w.wand : kirche ? KIRCHE : offen ? OFFEN : holz ? wahl(HOLZ, 1) : wahl(geg ? geg.fassaden : engadin ? ENGADIN : sued && boden > 420 && zf(11) < .6 ? STEIN : FASSADEN, 1), fd = w ? w.dach : offen ? METALL : sued && boden > 420 && zf(12) < .65 ? wahl(PLATTEN, 3) : zf(12) < berg * .8 ? wahl(BERGDACH, 3) : zf(2) < .86 ? wahl(ZIEGEL, 3) : wahl(GRAU, 3), fk = w && w.flach != null ? w.flach : offen ? METALL : wahl(KIES, 4), fs_ = w ? w.spitz : fd;
+  const s = stil | ((stil === 0 || stil === 4) && zf(8) < .5 ? (1 + Math.floor(zf(6) * 6)) << 3 : 0), r = Math.floor(zf(7) * 255);
   // Dreiecke gleicher Ebene zu Flächen (Breite, Traufe je Mauer)
   const E = new Map(), WL = [];
   for (let i = 0; i < I.length; i += 3) {
@@ -142,14 +149,17 @@ function hausBauen(h, N, fern, gelaende) {
 }
 
 // Häuser mit Mitte in der Kachel (S × S Meter); lokal(lng, lat) → lokale Meter, gelaende(x, y) → {zeigt, echt}
-export async function bauHaeuser({ grenzen, lokal, S, gelaende, fern, DATA_DIR }) {
-  await bereit(); const DIR = path.join(DATA_DIR, "haeuser_quelle"), L = await kachelnIm(grenzen.map(v => v * R), DIR), N = new Netz("haus", [["n", "i8", 3], ["u", "u16", 1], ["w", "u16", 1], ["h", "u16", 1], ["b", "i32", 1], ["c", "u8", 1], ["a", "u8", 1], ["s", "u8", 1], ["r", "u8", 1]]);
+// Beide Fassungen (nah, fern) in einem Durchgang: die Quelldateien werden nur einmal geholt und gelesen
+export async function bauHaeuser({ grenzen, lokal, ortVon, S, gelaende, DATA_DIR }) {
+  await bereit(); const DIR = path.join(DATA_DIR, "haeuser_quelle"), L = await kachelnIm(grenzen.map(v => v * R), DIR);
   const roh = new Array(L.length); let naechste = 0, fehlt = 0;
   await Promise.all(Array.from({ length: 6 }, async () => { while (naechste < L.length) { const i = naechste++; roh[i] = await holen(L[i], path.join(DIR, "b3dm", lokalName(L[i])), 180); if (!roh[i]) fehlt++; } }));
-  let n = 0, kaputt = 0; const FELDER = Array.from({ length: 16 }, () => []); const gesehen = new Set(), lk = ([a, b]) => lokal(a, b);
+  let kaputt = 0; const FELDER = Array.from({ length: 16 }, () => []), gesehen = new Set(), lk = ([a, b]) => lokal(a, b);
   for (const b of roh) { if (!b) continue; let H; try { H = haeuserLesen(b, lokal); } catch { kaputt++; continue; }
-    for (const h of H) { let x = 0, y = 0; const k = h.P.length / 3; for (let i = 0; i < h.P.length; i += 3) { x += h.P[i] / k; y += h.P[i + 1] / k; } if (!(x >= 0 && x < S && y >= 0 && y < S) || gesehen.has(h.uuid)) continue; gesehen.add(h.uuid); h.lokal = lk; FELDER[Math.min(3, Math.floor(y / S * 4)) * 4 + Math.min(3, Math.floor(x / S * 4))].push(h); } }
+    for (const h of H) { let x = 0, y = 0; const k = h.P.length / 3; for (let i = 0; i < h.P.length; i += 3) { x += h.P[i] / k; y += h.P[i + 1] / k; } if (!(x >= 0 && x < S && y >= 0 && y < S) || gesehen.has(h.uuid)) continue; gesehen.add(h.uuid); h.lokal = lk; h.ort = ortVon(x, y); FELDER[Math.min(3, Math.floor(y / S * 4)) * 4 + Math.min(3, Math.floor(x / S * 4))].push(h); } }
   // Häuser nach 4 × 4 Feldern (~410 m) geordnet: die Seite zeichnet je Feld fein oder einfach und lässt Felder ausserhalb des Bildes weg
-  const felder = []; for (const F of FELDER) { const von = N.i.length; for (const h of F) n += hausBauen(h, N, fern, gelaende); felder.push([von, N.i.length - von]); }
-  return { netz: N, felder, zahl: { haeuser: n, dreiecke: N.i.length / 3, quellen: L.length, fehlt, kaputt } };
+  const bauen = fern => { const N = new Netz("haus", [["n", "i8", 3], ["u", "u16", 1], ["w", "u16", 1], ["h", "u16", 1], ["b", "i32", 1], ["c", "u8", 1], ["a", "u8", 1], ["s", "u8", 1], ["r", "u8", 1]]), felder = []; let n = 0;
+    for (const F of FELDER) { const von = N.i.length; for (const h of F) n += hausBauen(h, N, fern, gelaende); felder.push([von, N.i.length - von]); }
+    return { netz: N, felder, zahl: { haeuser: n, dreiecke: N.i.length / 3, quellen: L.length, fehlt, kaputt } }; };
+  return { haeuser: bauen(false), haeuserfern: bauen(true) };
 }
