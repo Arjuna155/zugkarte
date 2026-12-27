@@ -15,7 +15,7 @@ function zeige() {
   for (const e of EBENEN) {
     if (!SCHALTBAR.has(e.id)) continue;
     const b = document.createElement("button"); b.setAttribute("aria-pressed", e.an);
-    b.innerHTML = `<i class="eb ${e.id}"></i><b>${e.name}</b><span class="n">${e.an ? "an" : "aus"}</span>`;
+    b.innerHTML = `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 11a3 3 0 0 1 .3-6 4 4 0 0 1 7.600.8A2.600 2.600 0 0 1 13 11zM6 13.500l-.700 1.700M9.200 13.500l-.700 1.700M12.400 13.500l-.700 1.700"/></svg><b>${e.name}</b><span class="n"></span><i class="schalter"></i>`;
     b.onclick = () => { e.an = !e.an; gespeichert[e.id] = e.an; try { localStorage.setItem("zk_ebenen", JSON.stringify(gespeichert)); } catch (x) { } e.setze(e.an); zeige(); };
     box.appendChild(b);
   }

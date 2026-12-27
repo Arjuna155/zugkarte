@@ -20,6 +20,11 @@ export const SCHRIFTEN = { SCHRIFT, SCHRIFT_M };
 
 export function fit(box) { const a = wgs(box[0], box[3]), b = wgs(box[2], box[1]); K.map.fitBounds([a, b], { padding: 60, maxZoom: 14, duration: 900 }); }
 export function hinZu(x, y, z) { K.map.easeTo({ center: wgs(x, y), zoom: Math.max(K.map.getZoom(), z), duration: 900 }); }
+// zu einem Ort fliegen (Suche, Abfahrtstafel): nah genug für die 3D-Welt, mit Neigung; kurze Wege gleiten, lange im Bogen
+export function flug(ll, z) {
+  const m = K.map, a = m.project(m.getCenter()), b = m.project(ll), nah = Math.hypot(a.x - b.x, a.y - b.y) < 1500 && Math.abs(m.getZoom() - z) < 2.5, o = { center: ll, zoom: z, pitch: K.mit3d ? Math.max(m.getPitch(), 55) : 0 };
+  if (nah) m.easeTo({ ...o, duration: 1000 }); else m.flyTo({ ...o, curve: 1.3, maxDuration: 3500 });
+}
 export function setze3d(an) {
   K.mit3d = an; try { localStorage.setItem("zk3d", an ? "an" : "aus"); } catch (e) { }
   $("z3d").setAttribute("aria-pressed", an); if (!K.bereit) return;
@@ -59,8 +64,9 @@ function karteBauen(stil) {
       // Handys mit 3× Auflösung: 2× genügt (halb so viele Bildpunkte zu zeichnen)
     maxTileCacheZoomLevels: istHandy() ? 5 : 8,   // mehr Kacheln im Arbeitsspeicher behalten (Zurückzoomen ohne Nachladen)
     bounds: CH_BOX, fitBoundsOptions: { padding: 20 }, maxBounds: GEBIET, renderWorldCopies: false, pitch: K.mit3d ? 35 : 0, maxPitch: 80,
-    attributionControl: { compact: true, customAttribution: QUELLEN }
+    attributionControl: false
   });
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: QUELLEN }), "bottom-left");   // links unten, unter den schwebenden Karten; rechts steht «Feedback»
   // Sicherung: Fehler im Landschaftsstil (z. B. neue swisstopo-Version) → bisherige Grundkarte
   if (typeof stil !== "string") { let geladen = false; map.once("load", () => geladen = true);
     map.on("error", e => { if (!geladen && !K.ersatzStil && /layers\[|style|Style/.test(String(e && e.error && e.error.message))) { K.ersatzStil = true; console.warn("Landschaftsstil fehlerhaft, nehme Karte:", e.error.message); setTimeout(() => karteBauen(STIL_URL), 0); } }); }
@@ -138,6 +144,7 @@ function karteBauen(stil) {
       melde("leer");
     });
     map.on("movestart", hideTip);
+    if (!istHandy()) setTimeout(() => { const q = document.querySelector(".maplibregl-ctrl-attrib"); if (q) q.classList.remove("maplibregl-compact-show"); }, 8000);   // Quellenangabe klappt nach 8 s zum «i» zusammen
     if (istHandy()) {
       const a = document.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show");
       setTimeout(() => { map.resize(); if (!K.ortFest) map.fitBounds(CH_BOX, { padding: 20, duration: 0 }); }, 300);   // Seitenleiste ist inzwischen zugeklappt
