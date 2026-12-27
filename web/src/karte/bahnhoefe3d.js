@@ -9,9 +9,12 @@ import { GLAGE, gleiseLaden } from "../kern/gleislage.js";
 import { kachelnIm } from "../kern/busse.js";
 import { GL, gleisNah, gleisStuecke } from "./gleise.js";
 import { huelle, rechteck } from "./daecher.js";
-import { ladeThree, szeneMitLicht, gemeinsamerZeichner, ohneUmkehr } from "./drei.js";
+import { ladeThree, szeneMitLicht, gemeinsamerZeichner, ohneUmkehr, schattenWerfer } from "./drei.js";
 import { VOR_3D } from "./tageszeit.js";
 import { ebene } from "../ui/ebenen.js";
+import { S } from "../zustand.js";
+import { lichtAnmelden } from "./lichter.js";
+import { MOEBEL_R, moebel, tafelBild, zeiger } from "./perronmoebel.js";
 import { wgs, nachLaden, neuBau, beiRuhe, quellMerkmale } from "../util.js";
 
 export const ZBF = 14.5;
@@ -76,7 +79,7 @@ function bauen() {
       // Dach: in OSM überdacht und kein Dach-Gebäude von swisstopo darüber (sonst doppelt)
       let dach = p.dach === 1;
       if (dach) { const c = P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0]); if (ueberbaut(c[0], c[1])) dach = false; }
-      osm.push({ P, z, sg, kanten, dach });
+      osm.push({ P, z, sg, kanten, dach, gl: p.gl });
     }
   }
   // Rückfall: Bahnsteigkanten aus dem Fahrplan ohne OSM-Perron in der Nähe (≤ 15 m)
@@ -102,6 +105,18 @@ function bauen() {
   anker = o; ams = ms; daten = osm.concat(ersatz); BF.osm = osm.length; BF.ersatz = ersatz.length; BF.perrons = daten.length; version++;
 }
 let neuBauen = null;
+const Z_MOEBEL = 15.8;   // ab hier Schilder, Uhren, Bänke, Lampen (perronmoebel.js)
+// Perrons der Bahn in der Nähe mit Bahnhofsname und Gleisnummern (Kanten aus dem Fahrplan); Tramperrons bleiben ohne
+function moebelPerrons() {
+  const o = anker, ms = ams, nah = [], aus = []; if (!GLAGE.daten) return aus;
+  for (const [i, kanten] of Object.entries(GLAGE.daten)) { const name = B.SN[+i], st = name && B.ST[name]; if (!st) continue; const s = lokal(st.E, st.N, o, ms); if (Math.hypot(s[0], s[1]) > MOEBEL_R + 600) continue;
+    nah.push({ name, s, k: Object.entries(kanten).filter(([g]) => /^\d{1,2}$/.test(g)).map(([g, [E, N]]) => [g, ...lokal(E, N, o, ms)]) }); }
+  for (const p of daten || []) { const c = p.P.reduce((s, q) => [s[0] + q[0] / p.P.length, s[1] + q[1] / p.P.length], [0, 0]); if (Math.hypot(c[0], c[1]) > MOEBEL_R || !p.kanten.some(Boolean)) continue;
+    const i = p.kanten.findIndex(Boolean), a = p.P[i], b = p.P[(i + 1) % p.P.length], g = gleisNah({ x: o.x + (a[0] + b[0]) / 2 * ms, y: o.y + (a[1] + b[1]) / 2 * ms }, 4); if (g && g.s[6] === 2) continue;
+    let best = null, bd = 450; for (const n of nah) { let d = Math.hypot(n.s[0] - c[0], n.s[1] - c[1]); for (const [, x, y] of n.k) d = Math.min(d, abstandPoly(x, y, p.P)); if (d < bd) { bd = d; best = n; } }
+    aus.push({ ...p, name: best ? best.name : "", seiten: best ? best.k : [] }); }
+  return aus;
+}
 
 // ---- Geometrie ----
 function geometrie() {
@@ -144,14 +159,35 @@ function schicht() {
       this.cam = new THREE.Camera(); this.szene = szeneMitLicht();
       this.r = gemeinsamerZeichner(m, gl);
       this.mat = ohneUmkehr(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); this.netz = null; this.v = -1;
+      // Ausstattung: feste Teile beleuchtet, Tafeln mit Bild, Leuchten unbeleuchtet; nachts leuchten Tafeln, Uhren und Lampen nach der Abdunkelung nochmals
+      this.mT = ohneUmkehr(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: .5 })); this.mL = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }); this.mZ = new THREE.MeshBasicMaterial({ color: 0x15181b, side: THREE.DoubleSide });
+      this.nT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }); this.nT.alphaTest = .4; this.nL = this.nT.clone(); this.nL.alphaTest = 0; this.nL.vertexColors = true; this.nZ = this.nL.clone(); this.nZ.vertexColors = false; this.nZ.color.set(0x15181b); this.nZ.polygonOffsetFactor = -2; this.nZ.polygonOffsetUnits = -8;
+      this.mv = -1; this.teile = []; this.licht = new THREE.Scene(); this.lichtM = new THREE.Matrix4();
+      lichtAnmelden({ aktiv: () => this.teile.length > 0 && BF.an && K.map.getZoom() >= Z_MOEBEL, szene: this.licht, matrix: this.lichtM, nacht: v => { this.nT.opacity = .92 * v; this.nL.opacity = this.nZ.opacity = v; } });
+    },
+    moebelWeg() { for (const x of this.teile) { x.parent.remove(x); x.geometry.dispose(); } this.teile = []; this.uhren = []; this.zg = null; },
+    moebelBauen() {
+      this.moebelWeg(); const L = moebelPerrons(); if (!L.length) return; const namen = [...new Set(L.map(p => p.name).filter(Boolean))], B2 = tafelBild(namen);
+      if (this.bild) this.bild.dispose(); this.bild = new THREE.CanvasTexture(B2.cv); this.bild.colorSpace = THREE.SRGBColorSpace; this.bild.anisotropy = 4; this.mT.map = this.nT.map = this.bild; this.mT.needsUpdate = this.nT.needsUpdate = true;
+      const M = moebel(L, P => rechteck(huelle(P)), B2.uv); BF.moebel = M.zahl; this.uhren = M.uhren; this.minute = -1;
+      const netz = (d, mats) => { if (!d.pos.length) return; for (const [szene, mat] of mats) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(d.pos, 3)); if (d.nor) g.setAttribute("normal", new THREE.Float32BufferAttribute(d.nor, 3)); if (d.col) g.setAttribute("color", new THREE.Float32BufferAttribute(d.col, 3)); if (d.uv) g.setAttribute("uv", new THREE.Float32BufferAttribute(d.uv, 2)); const x = new THREE.Mesh(g, mat); x.frustumCulled = false; szene.add(x); this.teile.push(x); } };
+      netz(M.fest, [[this.szene, this.mat]]); netz(M.tafeln, [[this.szene, this.mT], [this.licht, this.nT]]); netz(M.licht, [[this.szene, this.mL], [this.licht, this.nL]]);
+    },
+    uhrenStellen() {   // jede Minute neue Zeiger (Schweizer Zeit)
+      const m = Math.floor((S.simMs || Date.now()) / 60000); if (!this.uhren || !this.uhren.length || m === this.minute) return; this.minute = m;
+      const [h, mi] = new Date(m * 60000).toLocaleTimeString("en-GB", { timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit" }).split(":"), pos = zeiger(this.uhren, (+h % 24) * 60 + +mi);
+      if (!this.zg) { this.zg = [[this.szene, this.mZ], [this.licht, this.nZ]].map(([sz, mat]) => { const x = new THREE.Mesh(new THREE.BufferGeometry(), mat); x.frustumCulled = false; x.renderOrder = 1; sz.add(x); this.teile.push(x); return x; }); }
+      for (const x of this.zg) x.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     },
     render(gl, args) {
       const map = K.map;
       if (this.v !== version) { this.v = version; if (this.netz) { this.szene.remove(this.netz); this.netz.geometry.dispose(); this.netz = null; }
         if (daten && daten.length) { this.netz = new THREE.Mesh(geometrie(), this.mat); this.netz.frustumCulled = false; this.szene.add(this.netz); } }
       if (!this.netz || !BF.an || map.getZoom() < ZBF - .2) return;
+      const nah = map.getZoom() >= Z_MOEBEL; if (nah && this.mv !== version + ":" + !!GLAGE.daten) { this.mv = version + ":" + !!GLAGE.daten; this.moebelBauen(); } if (nah) this.uhrenStellen();
+      for (const x of this.teile) x.visible = nah;
       const mm = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), lm = new THREE.Matrix4().makeTranslation(anker.x, anker.y, 0).scale(new THREE.Vector3(ams, ams, ams));
-      this.cam.projectionMatrix = mm.multiply(lm); this.r.resetState(); this.r.render(this.szene, this.cam);
+      this.lichtM.copy(lm); schattenWerfer(this.szene, lm); this.cam.projectionMatrix = mm.multiply(lm); this.r.resetState(); this.r.render(this.szene, this.cam);
     },
   };
 }

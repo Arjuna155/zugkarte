@@ -281,6 +281,8 @@ export function z3Zug(tr, o, p, isSel, rt) {
     const dx = (mv.x - mh.x) / ms, dy = (mv.y - mh.y) / ms, len = Math.hypot(dx, dy) || 1;
     aus.push({ g: ZM.schluessel(t.W, Z3.fein), geo: ZM.bauWagen(t.W, Z3.fein), x: (mm.x - os.x) / ms, y: (mm.y - os.y) / ms, z: schiff ? Math.min(zv, zh_) : (zv + zh_) / 2, dreh: Math.atan2(dy, dx), neig: schiff ? 0 : Math.atan2(zv - zh_, len), scher: bb, sel: isSel, ll: llm, tr, o });
   }
+  // Zug ohne Kartengleis, dessen Strecke am Bahnhof wendet: die Wagen lägen als «V» übereinander → nur der Punkt
+  if (zug && !gp) for (let i = 1; i < aus.length; i++) if (Math.cos(aus[i].dreh - aus[i - 1].dreh) < .5) return false;
   if (zug && gp && gp.every(q => q.tun === 1 && q.tief >= TIEFE)) return false;   // ganz im Tunnel: blasser Punkt statt eines unsichtbaren Zugs
   for (const c of aus) Z3.liste.push(c); return true;
 }

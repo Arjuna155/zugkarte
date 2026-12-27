@@ -9,6 +9,8 @@
 //      area=yes, area:highway=pedestrian|footway, place=square, auch Multipolygone), 2 Verkehrsinsel (area:highway=traffic_island,
 //      traffic_calming=island als Fläche), 3 Kreiselinsel (junction=roundabout: Ring aus den Stücken zusammengesetzt und um die
 //      halbe Fahrbahnbreite zur Mitte hin verkleinert)
+//   a  einzelne Laubbäume, n einzelne Nadelbäume (natural=tree, leaf_type), r Baumreihen/Alleen (natural=tree_row) – seit 27.12.2026
+//   w  Brunnen (amenity=fountain, Punkt oder Mitte der Fläche)
 // Einmal pro Monat über die Overpass-API (ganze Schweiz, je Art eine Abfrage, nacheinander), gespeichert in
 // DATA_DIR/ausstattung.json, ausgeliefert je 10-km-Kachel wie die Perrons (/api/ausstattung?k=x_y,…).
 // Koordinaten LV95 in dm; Linien als [Art, E0, N0, dE, dN, …]. OSM-Daten © OpenStreetMap-Mitwirkende (ODbL).
@@ -26,7 +28,12 @@ const ABFRAGEN = {
   b: b => `way["barrier"~"^(guard_rail|jersey_barrier)$"](${b});out geom qt;`,
   e: b => `way["railway"~"^(rail|light_rail|narrow_gauge|tram|subway)$"]["electrified"~"contact_line|yes"](${b});out skel geom qt;`,
   f: b => `(way["highway"~"^(pedestrian|footway)$"]["area"="yes"](${b});way["area:highway"~"^(pedestrian|footway|traffic_island)$"](${b});way["place"="square"](${b});way["traffic_calming"="island"]["area"="yes"](${b});way["junction"~"^(roundabout|circular)$"](${b});rel["type"="multipolygon"]["highway"="pedestrian"](${b});rel["type"="multipolygon"]["place"="square"](${b}););out tags geom qt;`,
+  a: b => `node["natural"="tree"]["leaf_type"!="needleleaved"](${b});out skel qt;`,
+  n: b => `node["natural"="tree"]["leaf_type"="needleleaved"](${b});out skel qt;`,
+  r: b => `way["natural"="tree_row"](${b});out skel geom qt;`,
+  w: b => `(node["amenity"="fountain"](${b});way["amenity"="fountain"](${b}););out skel center qt;`,
 };
+const PUNKTE = new Set(["l", "s", "a", "n", "w"]);   // Arten, die nur aus Punkten bestehen
 // Fahrbahnbreite je Strassenklasse in m (wie STRASSENBREITE in app/geteilt/strassen.mjs, nur grob) – für die Kreiselinsel
 const BREITE_KREISEL = { motorway_link: 6.5, trunk_link: 6.5, primary: 8, primary_link: 6.5, secondary: 7, secondary_link: 6, tertiary: 6.5, tertiary_link: 6, residential: 5.5, unclassified: 5.5, service: 4 };
 const GEBIETE = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) { const w = 5.9 + i * .93, s = 45.8 + j * .52; GEBIETE.push([s, w, s + .52, w + .93].map(v => +v.toFixed(3)).join(",")); }
@@ -71,7 +78,7 @@ function seite(t) {
 
 // eine Overpass-Antwort einer Art → in die Kacheln K einsortieren; gibt die Anzahl zurück
 function einsortieren(art, j, K, ids) {
-  const neu = k => { const v = K[k] || (K[k] = { l: [], s: [], t: [], g: [], b: [], e: [], f: [] }); if (!v.e) v.e = []; if (!v.f) v.f = []; return v; }; let n = 0;
+  const neu = k => { const v = K[k] || (K[k] = { l: [], s: [], t: [], g: [], b: [], e: [], f: [] }); if (!v.e) v.e = []; if (!v.f) v.f = []; if (!v[art]) v[art] = []; return v; }; let n = 0;
   const ablegen = (code, pts) => { const flach = [code, pts[0][0], pts[0][1]]; for (let i = 1; i < pts.length; i++) flach.push(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     for (const k of new Set(pts.map(([E, N]) => kachel(E / 10, N / 10)))) neu(k)[art].push(flach); n++; };
   const geo = g => (g || []).filter(q => q && q.lat != null).map(q => lv95(q.lat, q.lon).map(v => Math.round(v * 10)));
@@ -99,15 +106,16 @@ function einsortieren(art, j, K, ids) {
   }
   for (const el of j.elements || []) {
     if (ids) { const id = el.type + el.id; if (el.id != null && ids.has(id)) continue; ids.add(id); }   // Linien über Gebietsgrenzen nur einmal
-    if (art === "l" || art === "s") {
-      if (el.type !== "node" || el.lat == null) continue;
+    if (PUNKTE.has(art)) {
+      if (el.center) { el.lat = el.center.lat; el.lon = el.center.lon; } else if (el.type !== "node") continue;
+      if (el.lat == null) continue;
       if (art === "s" && !markiert(el.tags)) continue;
       const [E, N] = lv95(el.lat, el.lon); neu(kachel(E, N))[art].push(Math.round(E * 10), Math.round(N * 10)); n++; continue;
     }
     if (el.type !== "way" || !el.geometry || el.geometry.length < 2) continue;
     let code = 0;
     if (art === "t") { code = seite(el.tags || {}); if (!code) continue; }
-    if (art === "e") code = 1;
+    if (art === "e" || art === "r") code = 1;
     if (art === "b") code = (el.tags || {}).barrier === "jersey_barrier" ? 2 : 1;
     const pts = el.geometry.filter(g => g && g.lat != null).map(g => lv95(g.lat, g.lon).map(v => Math.round(v * 10))); if (pts.length < 2) continue;
     const flach = [code, pts[0][0], pts[0][1]]; for (let i = 1; i < pts.length; i++) flach.push(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
@@ -147,7 +155,7 @@ function start({ DATA_DIR, log }) {
           }
           if (!ok) fehlend.push(art + g);
           fertig.add(art + g);
-          try { fs.writeFileSync(TEIL, JSON.stringify({ start, nur: nurFehlende, arten, K, n, fehlend, fertig: [...fertig], ids: Object.fromEntries(Object.entries(idsAlle).map(([a, st]) => [a, a === "l" || a === "s" ? [] : [...st]])) })); } catch (e) { log("Ausstattung: Zwischenstand:", e.message); }
+          try { fs.writeFileSync(TEIL, JSON.stringify({ start, nur: nurFehlende, arten, K, n, fehlend, fertig: [...fertig], ids: Object.fromEntries(Object.entries(idsAlle).map(([a, st]) => [a, PUNKTE.has(a) ? [] : [...st]])) })); } catch (e) { log("Ausstattung: Zwischenstand:", e.message); }
           await warte(PAUSE);   // Overpass schonen
         }
         log("Ausstattung:", art, n[art]);

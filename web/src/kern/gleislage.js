@@ -9,5 +9,5 @@ export function gleiseLaden() {
 // Kartenkoordinaten (x, y) der Kante «gl» im Bahnhof mit Index i, sonst null
 export function gleisPunkt(i, gl) {
   const g = GLAGE.daten && GLAGE.daten[i]; if (!g || !gl) return null;
-  const p = g[gl] || g[gl.replace(/[A-Z]$/, "")] || null; return p ? [(p[0] - 2480000) / 100, (1300000 - p[1]) / 100] : null;
+  const nr = gl.replace(/[A-Z]+$/, ""), p = g[gl] || g[nr] || g[Object.keys(g).find(k => k.includes("/") && k.split("/").includes(nr))] || null;   // «43» steht im Fahrplan oft als Paar «43/44» return p ? [(p[0] - 2480000) / 100, (1300000 - p[1]) / 100] : null;
 }

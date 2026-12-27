@@ -12,9 +12,11 @@ import { istHandy, nachLaden, neuBau, haeppchen, beiRuhe } from "../util.js";
 import { ARTEN, hash, baumLage } from "../../../app/geteilt/baeume.mjs";
 import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { DECK, deckHoehe } from "./decks.js";
+import { AU, ausstattungLaden, ausstattungHoeren } from "./strassen3d.js";
+import { kachelnUm, mercLV } from "./stadtdaten.js";
 
 export const ZB = 14;
-const RASTER = 7, N_MAX = istHandy() ? 12000 : 90000, WEIT = istHandy() ? 1 : 1.5;   // Computer: weiter und dichter (Ziel 20.11.: Laptops/PCs, nicht Handys)
+const MS_5 = 5 / 40030228.88 / Math.cos(46.8 * Math.PI / 180), RASTER = 7, N_MAX = istHandy() ? 12000 : 90000, WEIT = istHandy() ? 1 : 1.5;   // Computer: weiter und dichter (Ziel 20.11.: Laptops/PCs, nicht Handys)
 export const BA = { an: true, n: 0, fertig: 0, liste: null };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
 const BAEUME_V = 1, UEBERHOEHUNG = 1.3;   // = BAEUME_V in app/kacheln3d_werk.mjs; Höhen in den Kacheln wie setTerrain (×1,3)
@@ -34,6 +36,17 @@ function aufraeumen(behalten) {
   if (KACHELN.size <= 80) return;
   const L = [...KACHELN.entries()].filter(([k]) => !behalten.has(k)).sort((a, b) => a[1].t - b[1].t);
   for (const [k] of L.slice(0, KACHELN.size - 80)) KACHELN.delete(k);
+}
+// Stadtbäume aus OpenStreetMap: jeder einzeln erfasste Baum an seiner echten Stelle, Alleen (Baumreihen) alle 9 m entlang der
+// Linie. Einmal je Kachel in Mercator umgerechnet; Geländehöhe erst beim Bauen (bleibt am Baum gespeichert).
+const STADT = new Map(), R_STADT = 1500 * WEIT;
+function stadtBaeume(k) {
+  let L = STADT.get(k); if (L) return L; const a = AU.get(k); if (!a || !a.a) return null; L = [];
+  const dazu = (E, N, nd) => { const e = Math.round(E * 2), n = Math.round(N * 2), m = mercLV(E, N); L.push({ mx: m.x, my: m.y, nd, r: hash(e, n, 4), g: hash(e, n, 5), z: null }); };
+  for (const [E, N] of a.a) dazu(E, N, false); for (const [E, N] of a.n) dazu(E, N, true);
+  const da = new Set(L.map(b => Math.round(b.mx / MS_5) + "," + Math.round(b.my / MS_5)));   // Allee nicht doppelt, wo ihre Bäume auch einzeln erfasst sind
+  for (const { pts } of a.r) { let rest = 0; for (let i = 1; i < pts.length; i++) { const A = pts[i - 1], B = pts[i], l = Math.hypot(B[0] - A[0], B[1] - A[1]); for (; rest <= l; rest += 9) { const u = l ? rest / l : 0, E = A[0] + (B[0] - A[0]) * u, N = A[1] + (B[1] - A[1]) * u, m = mercLV(E, N), x = Math.round(m.x / MS_5), y = Math.round(m.y / MS_5); let frei = true; for (let p = -1; p <= 1 && frei; p++) for (let q = -1; q <= 1; q++) if (da.has((x + p) + "," + (y + q))) { frei = false; break; } if (frei) dazu(E, N, false); } rest -= l; } }
+  STADT.set(k, L); if (STADT.size > 12) STADT.delete(STADT.keys().next().value); return L;
 }
 function* bauen() {
   const map = K.map; if (!BA.an || !map || map.getZoom() < ZB) { BA.liste = null; BA.n = 0; return; }
@@ -55,13 +68,21 @@ function* bauen() {
       kand.push({ mx, my, h: h / A.dichte, d, typ: A.typ, r: hash(ix, iy, 4), g: hash(ix, iy, 5), z: T.pos[i * 3 + 2] });
     }
   }
+  // Stadtbäume aus OSM dazu; zufällige Parkbäume in der Nähe eines erfassten Baums weglassen
+  BA.stadt = 0;
+  if (z >= 15) { const ks = kachelnUm(map, R_STADT), F = new Set(), f = 30 * ms, S = []; ausstattungLaden(ks);
+    for (const k of ks) { const L = stadtBaeume(k); if (!L) continue; yield;
+      for (let i = 0; i < L.length; i++) { if ((i & 1023) === 1023) yield; const b = L[i], d = Math.hypot(b.mx - o.x, b.my - o.y) / ms; if (d > R_STADT) continue;
+        if (b.z === null || b.zz !== (z >= 16)) { const e = map.queryTerrainElevation(new maplibregl.MercatorCoordinate(b.mx, b.my).toLngLat()); if (e == null) continue; b.z = e; b.zz = z >= 16; }
+        F.add(Math.floor(b.mx / f) + "," + Math.floor(b.my / f)); S.push({ mx: b.mx, my: b.my, h: 0, d, typ: "stadt", nd: b.nd, r: b.r, g: b.g, z: b.z }); } }
+    if (S.length) { for (let i = kand.length - 1; i >= 0; i--) { const b = kand[i]; if (b.typ === "laub" && F.has(Math.floor(b.mx / f) + "," + Math.floor(b.my / f))) { kand[i] = kand[kand.length - 1]; kand.pop(); } } for (const b of S) kand.push(b); BA.stadt = S.length; } }
   // zu viele: nur nach dem festen Zufall der Zelle auswählen (nicht nach der Lage zur Bildmitte) – so bleibt beim
   // Verschieben jeder Baum, der vorher stand, auch stehen. Danach nahe zuerst (werden zuerst eingeblendet).
   if (kand.length > N_MAX) { kand.sort((a, b) => a.h - b.h); kand.length = N_MAX; }
   kand.sort((a, b) => a.d - b.d);
   anker = o; ams = ms; bauZoom = z; version++;
   BA.liste = kand.map(k => { const meer = k.z / UEBERHOEHUNG, nadel = Math.max(.38, Math.min(.92, .38 + (meer - 600) / 1600));
-    return { ...k, x: (k.mx - o.x) / ms, y: (k.my - o.y) / ms, nadel: k.typ === "wald" ? k.g < nadel : false }; });
+    return { ...k, x: (k.mx - o.x) / ms, y: (k.my - o.y) / ms, nadel: k.typ === "wald" ? k.g < nadel : !!k.nd }; });
   BA.n = BA.liste.length; BA.fertig = 0;
 }
 // Einblenden in Portionen (die Höhen kommen fertig vom Server): je Bild höchstens 12 000 Bäume neu hochladen
@@ -123,8 +144,8 @@ function schicht() {
         const exS = hEx || 1, n = this.n, n0 = n.slice(), ns0 = this.ns; let ns = this.ns;
         for (let i = this.f; i < BA.fertig; i++) {
           const b = BA.liste[i]; if (isNaN(b.z)) continue;
-          const busch = b.typ === "busch", obst = b.typ === "obst";
-          const H = busch ? 2.5 + 2.5 * b.r : obst ? 6 + 3 * b.r : b.nadel ? 18 + 14 * b.r : 14 + 10 * b.r, W = busch ? H * 1.3 : obst ? H * 1.1 : b.nadel ? H * .55 : H * .8;
+          const busch = b.typ === "busch", obst = b.typ === "obst", stadt = b.typ === "stadt";
+          const H = busch ? 2.5 + 2.5 * b.r : obst ? 6 + 3 * b.r : stadt ? 7.5 + 7 * b.r : b.nadel ? 18 + 14 * b.r : 14 + 10 * b.r, W = busch ? H * 1.3 : obst ? H * 1.1 : b.nadel ? H * .55 : H * .8;
           // nicht durch eine Brücke wachsen: Baum weg, wenn die Krone in die Fahrbahn ragen würde (Bäume tief unter einem Viadukt bleiben)
           if (DECK.n) { const d = deckHoehe(b.mx, b.my, null, .4 * W + .5); if (d != null && b.z + H > d - 1.5) continue; }
           const w = (b.nadel ? 0 : 1) + (b.d > NAH ? 2 : 0), ziel = this.alle[w], k = n[w]++;
@@ -150,7 +171,7 @@ export function baeumeStarten() {
   const N = neuBau(map, "baeume", async () => { await haeppchen(map, bauen()); map.triggerRepaint(); }, 150, 0, { R: () => { const z = map.getZoom(); return (z >= 16 ? 1300 : z >= 15 ? 2200 : 3200) * WEIT; }, grenzen: [ZB, 15, 16] }), neu = N.zwang;
   const laden = () => { if (geladen || map.getZoom() < ZB - .5) return; geladen = true; ladeThree().then(() => { try { map.addLayer(schicht(), VOR_3D()); } catch (e) { console.error(e); } neu(); }); };
   beiRuhe(map, () => { laden(); N.bewegt(); });
-  let wart = 0; nachKachel = () => { clearTimeout(wart); wart = setTimeout(() => N.zwang(), 150); };
+  ausstattungHoeren(() => { if (map.getZoom() >= 15) nachKachel(); }); let wart = 0; nachKachel = () => { clearTimeout(wart); wart = setTimeout(() => N.zwang(), 150); };
   ebene({ id: "baeume", name: "Bäume (3D, beim Hineinzoomen)", an: true, setze: an => { BA.an = an; if (an) { laden(); neu(); } else { BA.liste = null; } map.triggerRepaint(); } });
   laden();
 }

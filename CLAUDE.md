@@ -253,6 +253,13 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 - Test: `ZK_HAEUSER_URL` auf einen Mock mit tileset.json + b3dm.
 - Fehler behoben: `new THREE.Mesh(g, null)` bei den Schattenklötzen (daecher.js) → three.js brach ab («reading 'visible'»), auch mit overrideMaterial; live fiel bei jeder neuen Schattenkarte das ganze Kartenbild aus (21 von 46 Bildern). Nie `null` als Material.
 
+## Perronausstattung, Stadtbäume, Brunnen (27.12.2026, Paket «Städte und Bahnhöfe»)
+- `web/src/karte/perronmoebel.js` (nur Geometrie, ohne Karte prüfbar), gezeichnet in bahnhoefe3d.js ab Zoom 15.8, Umkreis 1,5 km: Namensschilder, Gleisnummern (Kante aus /api/gleise, die an dieser Perronseite liegt; unsicher → keine Nummer), Uhren mit echter Zeit (eigenes neutrales Zifferblatt, NICHT die geschützte SBB-Bahnhofsuhr), Bänke, Lampen. Echt: Name, Nummer, Zeit; die Lage auf dem Perron ist regelmässig verteilt. Schilder/Uhren/Lampen leuchten nachts (lichtAnmelden). Tramperrons ohne.
+- `app/ausstattung.js` neue OSM-Arten: `a` Laubbäume, `n` Nadelbäume (natural=tree), `r` Baumreihen, `w` Brunnen; Seite `AU_V` 3. baeume.js pflanzt sie ab Zoom 15 (Typ «stadt», Umkreis 1,5 km × 1,5), zufällige Parkbäume neben erfassten fallen weg. `brunnen3d.js` ab Zoom 16 (ein gezeichneter Dorfbrunnen für alle). `BA.stadt`, `BF.moebel`.
+- Zug ohne Kartengleis, der sich am Bahnhof zu einem «V» faltet → nur Punkt (zuege3d.js).
+- Testwelt mit gebauter Seite: Playwright mit `serviceWorkers: "block"` (sonst umgeht der SW die nachgestellten Kacheln).
+- Offen: Figuren auf den Perrons (erfunden; Arjuna hat noch nicht entschieden).
+
 ## Fahrleitungen (20.11.2026)
 - `web/src/karte/fahrleitung.js` (three.js-Ebene «fahrleitung3d», Ebene «fahrleitung», ab Zoom 15, Umkreis 1,2 km bzw. 700 m ab z17, Computer × 1,5): nur wo OSM das Gleis als elektrifiziert führt (Arjuna-Entscheid: aus OSM, nicht «alle»). Server: Art `e` in app/ausstattung.js (`railway=rail|light_rail|narrow_gauge|tram|subway` mit `electrified~contact_line|yes`). Gezeichnet entlang der swisstopo-Kartengleise (ohne Tunnel, ohne Zahnrad/Standseilbahn); Kartengleis elektrisch, wenn OSM-Gleis ≤ 5 m, parallel. Masten alle 55 m (Tram 35 m), erzeugt nur vom äussersten linken Gleis eines Querschnitts (±30 m, parallel, Lücke ≤ 12 m = gleiche Gruppe): 1 Gleis Mast links + Ausleger, 2 Gleise Masten beidseits, ≥ 3 Gleise Joch (Träger 7,6 m) über alle; Tram: Masten am Strassenrand ±4 m, Querdraht, Hänger. Fahrdraht 5,5 m (Tram 5,8) mit Zickzack ±0,2 m, Tragseil 6,8 m (Linien). Brücken: Höhe über `deckHoehe`. `ausstattungLaden`/`AU`/`ausstattungHoeren` aus strassen3d.js gemeinsam. `window.__fl` = {gleise, elektrisch, masten, joche, ms}.
 
