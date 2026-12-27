@@ -16,8 +16,9 @@ export const S3 = { n: 0, ms: 0, lampen: 0, trottoir: 0, streifen: 0, leitplanke
 // ---- Ausstattung aus OpenStreetMap (/api/ausstattung): nur, was dort erfasst ist ----
 // je Kachel {l: [[E, N]], s: [[E, N]], t: [{c, pts}], g: [{pts}], b: [{c, pts}]} in LV95-Metern
 // AU_V: bei neuen Arten in app/ausstattung.js erhöhen – der Service Worker speichert die Kacheln je Adresse 7 Tage
-// und holt sie sonst erst danach neu (2 = mit Flächen «f», 11.12.2026; 3 = Stadtbäume a/n/r und Brunnen w, 27.12.2026)
-export const AU_V = 3;
+// und holt sie sonst erst danach neu (2 = mit Flächen «f», 11.12.2026; 3 = Stadtbäume a/n/r und Brunnen w, 27.12.2026; 4 = gleiche Daten, aber nach dem Laden auf dem Server:
+// eine neue Kennung immer erst hochladen, wenn der Server die neuen Arten hat – sonst speichern Besucher leere Kacheln 7 Tage)
+export const AU_V = 4;
 export const AU = new Map(); const auHoerer = new Set();
 export const ausstattungHoeren = fn => auHoerer.add(fn);
 const auLinien = L => L.map(f => { const pts = [[f[1] / 10, f[2] / 10]]; for (let i = 3; i + 1 < f.length; i += 2) pts.push([pts[pts.length - 1][0] + f[i] / 10, pts[pts.length - 1][1] + f[i + 1] / 10]); return { c: f[0], pts }; });

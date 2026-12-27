@@ -174,7 +174,7 @@ function start({ DATA_DIR, log }) {
   setTimeout(() => { if (faellig()) laden(); }, +(process.env.ZK_AUSSTATTUNG_START_MS || 240000)).unref();
   setInterval(() => { if (faellig()) laden(); }, 6 * 3600e3).unref();
   return {
-    kacheln(ks) { if (!D) return null; const k = {}; for (const x of ks) if (D.k[x]) k[x] = D.k[x]; return zlib.gzipSync(JSON.stringify({ zeit: D.zeit, k })); },
+    kacheln(ks) { if (!D) return null; const k = {}; for (const x of ks) if (D.k[x]) k[x] = D.k[x]; return zlib.gzipSync(JSON.stringify({ zeit: D.zeit, arten: Object.keys(D.n).join(""), k })); },
     status: () => ({ stand: D ? new Date(D.zeit).toISOString() : null, anzahl: D ? D.n : null, fehlendeGebiete: D ? (D.fehlend || []).length : null, fehler, laeuft, schritt }),
   };
 }

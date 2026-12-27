@@ -69,9 +69,9 @@ export function moebel(perrons, rechteck, uvVon) {
     // Bänke: Holzlatten auf Stahlfüssen mit Lehne, abwechselnd zu beiden Seiten gewandt
     reihe(24, (m, i) => { if (m.w < 2.6) return; const s = i % 2 ? 1 : -1, x = m.x + m.u[0] * 4, y = m.y + m.u[1] * 4, w = [m.v[0] * s, m.v[1] * s];
       for (const k of [-.7, .7]) kasten(x + m.u[0] * k, y + m.u[1] * k, m.z, m.u, .04, .2, .42, DUNKEL); kasten(x, y, m.z + .42, m.u, 1, .24, .06, HOLZ); kasten(x - w[0] * .25, y - w[1] * .25, m.z + .58, m.u, 1, .03, .32, HOLZ); zahl.baenke++; });
-    // Lampen: unter dem Dach Leuchtbänder, sonst Kandelaber mit zwei Köpfen
+    // Lampen: unter einem Dach von swisstopo (p.fremd) niedrig, sonst ragen sie oben heraus; unter dem Dach Leuchtbänder, sonst Kandelaber mit zwei Köpfen
     if (zm != null) reihe(12, m => { leuchte(m.x, m.y, zm - .06, m.u, 1.2, .1); zahl.lampen++; });
-    else reihe(26, m => { const x = m.x - m.u[0] * 5, y = m.y - m.u[1] * 5, h = 4.6; kasten(x, y, m.z, m.u, .06, .06, h, STAHL); const b = Math.min(1.2, m.w / 2 - .4); kasten(x, y, m.z + h, m.v, b, .05, .06, STAHL); for (const s of [1, -1]) { const lx = x + m.v[0] * b * s, ly = y + m.v[1] * b * s; kasten(lx, ly, m.z + h - .02, m.u, .12, .3, .1, DUNKEL); leuchte(lx, ly, m.z + h - .1, m.u, .14, .32); rand(lx, ly, m.z + h - .1, m.u, .14, .32, .08); } zahl.lampen++; });
+    else reihe(26, m => { const x = m.x - m.u[0] * 5, y = m.y - m.u[1] * 5, h = p.fremd ? 2.95 : 4.6; kasten(x, y, m.z, m.u, .06, .06, h, STAHL); const b = Math.min(1.2, m.w / 2 - .4); kasten(x, y, m.z + h, m.v, b, .05, .06, STAHL); for (const s of [1, -1]) { const lx = x + m.v[0] * b * s, ly = y + m.v[1] * b * s; kasten(lx, ly, m.z + h - .02, m.u, .12, .3, .1, DUNKEL); leuchte(lx, ly, m.z + h - .1, m.u, .14, .32); rand(lx, ly, m.z + h - .1, m.u, .14, .32, .08); } zahl.lampen++; });
   }
   return { fest: F, tafeln: T, licht: L, uhren, zahl };
 }

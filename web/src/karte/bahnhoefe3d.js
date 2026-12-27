@@ -77,9 +77,8 @@ function bauen() {
       // Kanten: Seiten mit einem Gleis daneben (≤ 3 m, parallel)
       const kanten = P.map((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 4) return false; const g = gleisNah(merc((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), 3); return !!g && Math.abs(g.ux * (b[0] - a[0]) + g.uy * (b[1] - a[1])) / L > .85; });
       // Dach: in OSM überdacht und kein Dach-Gebäude von swisstopo darüber (sonst doppelt)
-      let dach = p.dach === 1;
-      if (dach) { const c = P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0]); if (ueberbaut(c[0], c[1])) dach = false; }
-      osm.push({ P, z, sg, kanten, dach, gl: p.gl });
+      const c = P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0]), ub = ueberbaut(c[0], c[1]), dach = p.dach === 1 && !ub, fremd = !dach && (p.dach > 0 || ub);   // fremd: Dach kommt als Gebäude von swisstopo (Höhe hier unbekannt)
+      osm.push({ P, z, sg, kanten, dach, fremd, gl: p.gl });
     }
   }
   // Rückfall: Bahnsteigkanten aus dem Fahrplan ohne OSM-Perron in der Nähe (≤ 15 m)

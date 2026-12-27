@@ -255,7 +255,8 @@ Projekt von Arjuna (spricht Deutsch, Schweiz). Antworten und Texte in der Karte 
 
 ## Perronausstattung, Stadtbäume, Brunnen (27.12.2026, Paket «Städte und Bahnhöfe»)
 - `web/src/karte/perronmoebel.js` (nur Geometrie, ohne Karte prüfbar), gezeichnet in bahnhoefe3d.js ab Zoom 15.8, Umkreis 1,5 km: Namensschilder, Gleisnummern (Kante aus /api/gleise, die an dieser Perronseite liegt; unsicher → keine Nummer), Uhren mit echter Zeit (eigenes neutrales Zifferblatt, NICHT die geschützte SBB-Bahnhofsuhr), Bänke, Lampen. Echt: Name, Nummer, Zeit; die Lage auf dem Perron ist regelmässig verteilt. Schilder/Uhren/Lampen leuchten nachts (lichtAnmelden). Tramperrons ohne.
-- `app/ausstattung.js` neue OSM-Arten: `a` Laubbäume, `n` Nadelbäume (natural=tree), `r` Baumreihen, `w` Brunnen; Seite `AU_V` 3. baeume.js pflanzt sie ab Zoom 15 (Typ «stadt», Umkreis 1,5 km × 1,5), zufällige Parkbäume neben erfassten fallen weg. `brunnen3d.js` ab Zoom 16 (ein gezeichneter Dorfbrunnen für alle). `BA.stadt`, `BF.moebel`.
+- `app/ausstattung.js` neue OSM-Arten: `a` Laubbäume, `n` Nadelbäume (natural=tree), `r` Baumreihen, `w` Brunnen; Seite `AU_V` 4 (neue Kennung erst hochladen, wenn der Server die neuen Arten geladen hat, `/api/ausstattung/status` – sonst speichert der SW leere Kacheln 7 Tage). baeume.js pflanzt sie ab Zoom 15 (Typ «stadt», Umkreis 1,5 km × 1,5), zufällige Parkbäume neben erfassten fallen weg. `brunnen3d.js` ab Zoom 16 (ein gezeichneter Dorfbrunnen für alle). `BA.stadt`, `BF.moebel`.
+- Perrons mit Dach von swisstopo (`fremd`): Lampen nur 2,95 m hoch, sonst ragten sie durchs Dach (Lenzburg).
 - Zug ohne Kartengleis, der sich am Bahnhof zu einem «V» faltet → nur Punkt (zuege3d.js).
 - Testwelt mit gebauter Seite: Playwright mit `serviceWorkers: "block"` (sonst umgeht der SW die nachgestellten Kacheln).
 - Offen: Figuren auf den Perrons (erfunden; Arjuna hat noch nicht entschieden).
