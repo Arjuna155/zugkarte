@@ -12,8 +12,8 @@ import { neuBau, beiRuhe, an } from "../util.js";
 import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { hexLin } from "../../../app/geteilt/strassen.mjs";
 
-const HAEUSER_V = 1;   // = HAEUSER_V in app/kacheln3d_werk.mjs
-const ZH = 14.2, Z_NAH = 15.4, R_NAH = 750, KZ = 14, KN = 2 ** KZ;
+const HAEUSER_V = 2;   // = HAEUSER_V in app/kacheln3d_werk.mjs
+const ZH = 14.2, Z_NAH = 15.4, R_NAH = 420, KZ = 14, KN = 2 ** KZ;
 const GEBIET = { x0: Math.floor((8.44 + 180) / 360 * KN), x1: Math.floor((8.63 + 180) / 360 * KN), w: 47.32, n: 47.43 };   // wie ZUERICH in app/kacheln3d.js
 // an: in der Adresse gewünscht; aktiv: gerade gezeichnet (dann sind die alten Häuser aus); sch: Netze für die Schattenkarte
 export const HN = { an: typeof location !== "undefined" && /[?&]haeuser=neu/.test(location.search), aktiv: false, sch: { szene: null, anker: null, ams: 1 }, kacheln: 0, laedt: 0, fehler: 0, dreiecke: 0 };
@@ -34,7 +34,11 @@ function kachelBauen(x, y, d) {
   }
   g.setAttribute("position", new THREE.BufferAttribute(N.pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(M.n, 3, true));
   g.setAttribute("farbe", new THREE.BufferAttribute(col, 4, true)); g.setAttribute("wa", new THREE.BufferAttribute(wa, 4)); g.setAttribute("ex", new THREE.BufferAttribute(ex, 4)); g.setIndex(new THREE.BufferAttribute(N.idx, 1));
-  g.computeBoundingSphere(); e.g = g; e.n = N.idx.length / 3; return e;
+  // 16 Felder: je Feld eine Geometrie, die sich die Ecken teilt (nur Bereich und Umkugel sind eigen)
+  e.f = d.kopf.felder.map(([von, zahl]) => { if (!zahl) return null; const f = new THREE.BufferGeometry(); for (const k in g.attributes) f.setAttribute(k, g.attributes[k]); f.setIndex(g.index); f.setDrawRange(von, zahl);
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = von; i < von + zahl; i++) for (let k = 0, v = N.idx[i] * 3; k < 3; k++) { const w = N.pos[v + k]; if (w < lo[k]) lo[k] = w; if (w > hi[k]) hi[k] = w; }
+    f.boundingSphere = new THREE.Sphere(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2); f.userData.n = zahl / 3; return f; });
+  e.g = g; e.n = N.idx.length / 3; return e;
 }
 function holen(art, x, y, fertig) {
   const k = art + "/" + x + "/" + y, alt = KACHELN.get(k); if (alt && (alt.st !== "fehler" || Date.now() - alt.t < 15000)) return;
@@ -46,7 +50,7 @@ function holen(art, x, y, fertig) {
 }
 function aufraeumen(behalten) {
   if (KACHELN.size <= 50) return;
-  for (const [k, v] of [...KACHELN.entries()].filter(([k, v]) => !behalten.has(k) && v.st !== "laedt").sort((a, b) => a[1].t - b[1].t).slice(0, KACHELN.size - 50)) { if (v.g) v.g.dispose(); KACHELN.delete(k); }
+  for (const [k, v] of [...KACHELN.entries()].filter(([k, v]) => !behalten.has(k) && v.st !== "laedt").sort((a, b) => a[1].t - b[1].t).slice(0, KACHELN.size - 50)) { if (v.g) { v.g.dispose(); for (const f of v.f) if (f) f.dispose(); } KACHELN.delete(k); }
 }
 
 // ---- Material ----
@@ -89,23 +93,26 @@ vec3 fassade(out float licht){
 }`;
 let MAT = null;
 function materialien() {
-  const U = { uLad: { value: LADEN.map(h => new THREE.Color().fromArray(hexLin(h))) }, uAnteil: { value: 0 }, uSK: { value: null }, uSL: { value: new THREE.Matrix4() }, uSt: { value: 0 }, uTx: { value: 1 / 4096 }, uSo: { value: new THREE.Vector3(0, 0, 1) }, uLinie: { value: 99999 }, uUeb: { value: UEBERGANG } };
+  const U = { uLad: { value: LADEN.map(h => new THREE.Color().fromArray(hexLin(h))) }, uAnteil: { value: 0 }, uSK: { value: null }, uSL: { value: new THREE.Matrix4() }, uSt: { value: 0 }, uTx: { value: 1 / 4096 }, uSX: { value: new THREE.Vector3() }, uSY: { value: new THREE.Vector3() }, uSZ: { value: new THREE.Vector3() }, uSM: { value: .4 }, uSo: { value: new THREE.Vector3(0, 0, 1) }, uLinie: { value: 99999 }, uUeb: { value: UEBERGANG } };
   
   const haus = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   haus.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + KOPF_V + "\nuniform mat4 uSL; varying vec4 vS;").replace("#include <begin_vertex>", "#include <begin_vertex>\n" + SETZ_V + " vS = uSL * modelMatrix * vec4(position, 1.0);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + FASSADE + "\nuniform sampler2D uSK; uniform float uSt; uniform float uTx; uniform vec3 uSo; uniform float uLinie; uniform float uUeb; varying vec4 vS;")
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + FASSADE + "\nuniform sampler2D uSK; uniform float uSt; uniform float uTx; uniform vec3 uSX; uniform vec3 uSY; uniform vec3 uSZ; uniform float uSM; uniform vec3 uSo; uniform float uLinie; uniform float uUeb; varying vec4 vS;")
       .replace("#include <color_fragment>", "float licht; diffuseColor.rgb = fassade(licht);")
       // Dächer tragen keine Normale (0): aus der Fläche rechnen, nach oben gerichtet; Mauern haben ihre Normale nach aussen
       .replace("#include <normal_fragment_begin>", `vec3 nF = vNormal; if (vE.x > 1.5) { nF = normalize(cross(dFdx(vP), dFdy(vP))); if (nF.z < 0.) nF = -nF; } vec3 normal = normalize(nF); vec3 nonPerturbedNormal = normal;
 if (vE.x > 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), .92 * smoothstep(.35, .7, normal.z) * clamp((vP.z / 1.3 - uLinie + uUeb * .5) / uUeb + (vE.z / 255. - .5) * .5, 0., 1.));`)
       .replace("#include <opaque_fragment>", `if (uSt > .01) { vec3 p = vS.xyz * .5 + .5; float nl = dot(normal, uSo);
-  if (p.x > 0. && p.y > 0. && p.x < 1. && p.y < 1. && nl > 0.) { float s = 0.; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += p.z - .0004 > unpackRGBAToDepth(texture2D(uSK, p.xy + vec2(float(i), float(j)) * uTx)) ? 1. : 0.;
+  if (p.x > 0. && p.y > 0. && p.x < 1. && p.y < 1. && nl > 0.) { float s = 0.;
+    // Tiefe der Fläche an jedem Abfragepunkt aus ihrer Neigung zur Sonne rechnen (sonst beschattet sich die Fläche selbst → Streifen)
+    vec3 ln = vec3(dot(uSX, normal), dot(uSY, normal), min(dot(uSZ, normal), -.06)); vec2 gr = -ln.xy / ln.z * uSM; float vs = (abs(gr.x) + abs(gr.y)) * .75 * uTx + .00012;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { vec2 v = vec2(float(i), float(j)) * uTx; s += p.z + dot(gr, v) - vs > unpackRGBAToDepth(texture2D(uSK, p.xy + v)) ? 1. : 0.; }
     outgoingLight *= 1. - uSt * s / 9. * smoothstep(0., .3, nl) * (1. - smoothstep(.82, 1., max(abs(vS.x), abs(vS.y)))); } }
 #include <opaque_fragment>`);
   };
-  haus.customProgramCacheKey = () => "haeuser1";
+  haus.customProgramCacheKey = () => "haeuser2";
   const nacht = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, uniforms: { uLad: U.uLad, uAnteil: U.uAnteil, uNacht: { value: 0 } },
     vertexShader: KOPF_V + "void main(){ " + SETZ_V + " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: FASSADE + "\nuniform float uNacht; void main(){ if (vE.x > 1.5) discard; float l; fassade(l); if (l < .02) discard; gl_FragColor = vec4(1., .80, .50, l * uNacht); }" });
@@ -122,15 +129,15 @@ function schicht() {
     },
     setze(L) {
       for (const sz of [this.szene, this.licht, HN.sch.szene]) for (const c of [...sz.children]) if (c.isMesh) sz.remove(c);
-      L = L.filter(e => e.g); if (!L.length) { this.o = null; HN.sch.anker = null; return; }
-      const o = this.o = L[0].o, s = o.meterInMercatorCoordinateUnits(); HN.dreiecke = 0;
-      for (const e of L) { const k = e.ms / s, mm = new THREE.Matrix4().makeTranslation((e.o.x - o.x) / s, (e.o.y - o.y) / s, 0).multiply(new THREE.Matrix4().makeScale(k, k, 1)); HN.dreiecke += e.n;
-        for (const [sz, mat] of [[this.szene, MAT.haus], [this.licht, MAT.nacht], [HN.sch.szene, MAT.haus]]) { const x = new THREE.Mesh(e.g, mat); x.matrixAutoUpdate = false; x.matrix.copy(mm); x.frustumCulled = sz !== HN.sch.szene; sz.add(x); } }
+      L = L.filter(p => p.e.g); if (!L.length) { this.o = null; HN.sch.anker = null; return; }
+      const o = this.o = L[0].e.o, s = o.meterInMercatorCoordinateUnits(); HN.dreiecke = 0;
+      for (const { e, felder } of L) { const k = e.ms / s, mm = new THREE.Matrix4().makeTranslation((e.o.x - o.x) / s, (e.o.y - o.y) / s, 0).multiply(new THREE.Matrix4().makeScale(k, k, 1)); 
+        for (const i of felder) { const f = e.f[i]; if (!f) continue; HN.dreiecke += f.userData.n; for (const [sz, mat] of [[this.szene, MAT.haus], [this.licht, MAT.nacht], [HN.sch.szene, MAT.haus]]) { const x = new THREE.Mesh(f, mat); x.matrixAutoUpdate = false; x.matrix.copy(mm); x.frustumCulled = true; sz.add(x); } } }
       HN.sch.anker = o; HN.sch.ams = s;
     },
     render(gl, args) {
       if (!this.o || !HN.aktiv) return; const s = this.o.meterInMercatorCoordinateUnits(), lm = new THREE.Matrix4().makeTranslation(this.o.x, this.o.y, 0).scale(new THREE.Vector3(s, s, s)), S = SCHATTEN.schicht, U = MAT.U;
-      if (S && S.bereit && S.rt) { U.uSK.value = S.rt.texture; U.uSL.value.multiplyMatrices(S.lvp, lm); U.uSt.value = S.uSt.value; U.uTx.value = S.uT.value; U.uSo.value.set(...LICHT.dir).normalize(); } else { U.uSK.value = MAT.leer; U.uSt.value = 0; }
+      if (S && S.bereit && S.rt) { U.uSK.value = S.rt.texture; U.uSL.value.multiplyMatrices(S.lvp, lm); U.uSt.value = S.uSt.value; const m = U.uSL.value.elements, a = U.uSX.value.set(m[0], m[4], m[8]), b = U.uSY.value.set(m[1], m[5], m[9]), c = U.uSZ.value.set(m[2], m[6], m[10]); U.uSM.value = c.length() / a.length(); a.normalize(); b.normalize(); c.normalize(); U.uTx.value = S.uT.value; U.uSo.value.set(...LICHT.dir).normalize(); } else { U.uSK.value = MAT.leer; U.uSt.value = 0; }
       this.lm.copy(lm); this.cam.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(lm); this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert(); this.r.resetState(); this.r.render(this.szene, this.cam);
     },
   };
@@ -141,11 +148,17 @@ export function haeuserStarten() {
   // alte Häuser aus-/einblenden (daecher.js, lichter und schatten.js fragen HN.aktiv)
   const schalten = a => { if (HN.aktiv === a) return; HN.aktiv = a; if (map.getLayer("gebaeude-3d")) map.setLayoutProperty("gebaeude-3d", "visibility", a ? "none" : "visible"); map.triggerRepaint(); };
   const schnee = () => { if (MAT) MAT.U.uLinie.value = SCHNEE.an ? SCHNEE.linie : 99999; };
+  // Je Feld (~410 m) die feine Fassung, wenn es nah genug und geladen ist, sonst die einfache. Neue Kacheln kommen
+  // nacheinander auf die Grafikkarte (je ~2 Bilder eine).
   const zeigen = () => {
-    if (!ebene) return; const L = []; let neu = 0, fertig = true;
-    // je Kachel die feine Fassung, wenn nah und geladen, sonst die einfache; je ~2 Bilder nur eine neue auf die Grafikkarte
-    for (const e of noetig) { const f = KACHELN.get("haeuserfern/" + e.x + "/" + e.y), h = e.nah && KACHELN.get("haeuser/" + e.x + "/" + e.y); let k = h && h.st === "da" ? h : f && f.st === "da" ? f : null; if (!k) { fertig = false; continue; }
-      if (k.g && !k.gezeigt) { if (neu) { k = f && f.st === "da" && f.gezeigt ? f : null; wartetNoch(); if (!k) { fertig = false; continue; } } else { k.gezeigt = true; neu++; } } k.t = Date.now(); L.push(k); }
+    if (!ebene) return; const L = []; let neu = 0, fertig = true; const c = mc(map.getCenter()), ms = c.meterInMercatorCoordinateUnits(), ALLE = Array.from({ length: 16 }, (_, i) => i);
+    const bereit = k => { if (!k || k.st !== "da") return null; if (k.g && !k.gezeigt) { if (neu) { wartetNoch(); return null; } k.gezeigt = true; neu++; } k.t = Date.now(); return k; };
+    for (const e of noetig) {
+      const f = bereit(KACHELN.get("haeuserfern/" + e.x + "/" + e.y)); if (!f) { fertig = false; continue; }
+      const h = e.nah ? bereit(KACHELN.get("haeuser/" + e.x + "/" + e.y)) : null; if (!h || !h.g) { L.push({ e: f, felder: ALLE }); continue; }
+      const nah = i => { const x0 = (e.x + (i & 3) / 4) / KN, y0 = (e.y + (i >> 2) / 4) / KN, q = 1 / KN / 4; return Math.hypot(Math.max(x0 - c.x, 0, c.x - x0 - q), Math.max(y0 - c.y, 0, c.y - y0 - q)) / ms <= R_NAH; };
+      L.push({ e: h, felder: ALLE.filter(nah) }, { e: f, felder: ALLE.filter(i => !nah(i)) });
+    }
     ebene.setze(L); schalten(noetig.length > 0 && (fertig || HN.aktiv)); map.triggerRepaint();
   };
   const wartetNoch = () => { if (wartet) return; wartet = true; setTimeout(() => { wartet = false; zeigen(); }, 60); };
@@ -158,7 +171,7 @@ export function haeuserStarten() {
     L.sort((a, b) => a.d - b.d); noetig = L; const fertig = nochmal => nochmal ? N.zwang() : zeigen();
     for (const e of L) holen("haeuserfern", e.x, e.y, fertig); for (const e of L) if (e.nah) holen("haeuser", e.x, e.y, fertig);
     aufraeumen(new Set(L.flatMap(e => ["haeuser/" + e.x + "/" + e.y, "haeuserfern/" + e.x + "/" + e.y]))); zeigen();
-  }, 150, 0, { R: () => umkreis(map) / 3, grenzen: [ZH, Z_NAH, 16] });
+  }, 150, 0, { R: () => map.getZoom() >= Z_NAH ? 600 : 1000, grenzen: [ZH, Z_NAH, 16] });
   an("schnee", () => { schnee(); map.triggerRepaint(); }); beiRuhe(map, N.bewegt); map.on("terrain", N.zwang); N.zwang();
 }
 export const _pruef = { materialien: () => (MAT = materialien()), kachelBauen, schicht };   // nur für Prüfungen ohne Karte

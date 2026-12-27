@@ -9,7 +9,7 @@ import { GLAGE, gleiseLaden } from "../kern/gleislage.js";
 import { kachelnIm } from "../kern/busse.js";
 import { GL, gleisNah, gleisStuecke } from "./gleise.js";
 import { huelle, rechteck } from "./daecher.js";
-import { ladeThree, szeneMitLicht, gemeinsamerZeichner } from "./drei.js";
+import { ladeThree, szeneMitLicht, gemeinsamerZeichner, ohneUmkehr } from "./drei.js";
 import { VOR_3D } from "./tageszeit.js";
 import { ebene } from "../ui/ebenen.js";
 import { wgs, nachLaden, neuBau, beiRuhe, quellMerkmale } from "../util.js";
@@ -143,7 +143,7 @@ function schicht() {
     onAdd(m, gl) {
       this.cam = new THREE.Camera(); this.szene = szeneMitLicht();
       this.r = gemeinsamerZeichner(m, gl);
-      this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); this.netz = null; this.v = -1;
+      this.mat = ohneUmkehr(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); this.netz = null; this.v = -1;
     },
     render(gl, args) {
       const map = K.map;

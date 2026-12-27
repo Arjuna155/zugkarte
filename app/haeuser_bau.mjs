@@ -146,8 +146,10 @@ export async function bauHaeuser({ grenzen, lokal, S, gelaende, fern, DATA_DIR }
   await bereit(); const DIR = path.join(DATA_DIR, "haeuser_quelle"), L = await kachelnIm(grenzen.map(v => v * R), DIR), N = new Netz("haus", [["n", "i8", 3], ["u", "u16", 1], ["w", "u16", 1], ["h", "u16", 1], ["b", "i32", 1], ["c", "u8", 1], ["a", "u8", 1], ["s", "u8", 1], ["r", "u8", 1]]);
   const roh = new Array(L.length); let naechste = 0, fehlt = 0;
   await Promise.all(Array.from({ length: 6 }, async () => { while (naechste < L.length) { const i = naechste++; roh[i] = await holen(L[i], path.join(DIR, "b3dm", lokalName(L[i])), 180); if (!roh[i]) fehlt++; } }));
-  let n = 0, kaputt = 0; const gesehen = new Set(), lk = ([a, b]) => lokal(a, b);
+  let n = 0, kaputt = 0; const FELDER = Array.from({ length: 16 }, () => []); const gesehen = new Set(), lk = ([a, b]) => lokal(a, b);
   for (const b of roh) { if (!b) continue; let H; try { H = haeuserLesen(b, lokal); } catch { kaputt++; continue; }
-    for (const h of H) { let x = 0, y = 0; const k = h.P.length / 3; for (let i = 0; i < h.P.length; i += 3) { x += h.P[i] / k; y += h.P[i + 1] / k; } if (!(x >= 0 && x < S && y >= 0 && y < S) || gesehen.has(h.uuid)) continue; gesehen.add(h.uuid); h.lokal = lk; n += hausBauen(h, N, fern, gelaende); } }
-  return { netz: N, zahl: { haeuser: n, dreiecke: N.i.length / 3, quellen: L.length, fehlt, kaputt } };
+    for (const h of H) { let x = 0, y = 0; const k = h.P.length / 3; for (let i = 0; i < h.P.length; i += 3) { x += h.P[i] / k; y += h.P[i + 1] / k; } if (!(x >= 0 && x < S && y >= 0 && y < S) || gesehen.has(h.uuid)) continue; gesehen.add(h.uuid); h.lokal = lk; FELDER[Math.min(3, Math.floor(y / S * 4)) * 4 + Math.min(3, Math.floor(x / S * 4))].push(h); } }
+  // Häuser nach 4 × 4 Feldern (~410 m) geordnet: die Seite zeichnet je Feld fein oder einfach und lässt Felder ausserhalb des Bildes weg
+  const felder = []; for (const F of FELDER) { const von = N.i.length; for (const h of F) n += hausBauen(h, N, fern, gelaende); felder.push([von, N.i.length - von]); }
+  return { netz: N, felder, zahl: { haeuser: n, dreiecke: N.i.length / 3, quellen: L.length, fehlt, kaputt } };
 }

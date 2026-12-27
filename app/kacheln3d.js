@@ -31,8 +31,8 @@ const ARTEN = {
   bauwerke: { v: 1, gebiet: "schweiz", ausstattung: false },
   fahrleitung: { v: 1, gebiet: "schweiz", ausstattung: true },
   // Echte Gebäude (swisstopo, app/haeuser_bau.mjs): Versuch, nur Zürich, auf der Seite nur mit ?haeuser=neu
-  haeuserfern: { v: 1, gebiet: "zuerich", ausstattung: false, nur: true },
-  haeuser: { v: 1, gebiet: "zuerich", ausstattung: false, nur: true },
+  haeuserfern: { v: 2, gebiet: "zuerich", ausstattung: false, nur: true },
+  haeuser: { v: 2, gebiet: "zuerich", ausstattung: false, nur: true },
 };
 
 function start({ DATA_DIR, log }) {

@@ -20,7 +20,7 @@ export const BAUWERKE_V = 1;  // auch in app/kacheln3d.js und web/src/karte/welt
 export const FAHRLEITUNG_V = 1;   // auch in app/kacheln3d.js und web/src/karte/fahrleitung.js
 export const AUTOBAHN_V = 1;      // auch in app/kacheln3d.js und web/src/karte/verkehr.js
 import { bauHaeuser, HAUS_TAFEL } from "./haeuser_bau.mjs";
-export const HAEUSER_V = 1;        // auch in app/kacheln3d.js und web/src/karte/haeuser.js
+export const HAEUSER_V = 2;        // auch in app/kacheln3d.js und web/src/karte/haeuser.js
 import { demQuelle } from "./dem.mjs";
 
 const require = createRequire(import.meta.url);
@@ -153,10 +153,10 @@ async function bauenDaecher(x, y) {
 async function bauenHaeuser(x, y, art) {
   const t0 = Date.now(), X0 = x / N, Y0 = y / N, ms = 1 / ERDUMFANG / Math.cos(latAusY(Y0) * Math.PI / 180), S = 1 / N / ms;
   await DEM.vorbereiten(x - 1, y - 1, x + 1, y + 1);
-  const { netz, zahl } = await bauHaeuser({ fern: art === "haeuserfern", DATA_DIR, S, grenzen: [X0 * 360 - 180, latAusY((y + 1) / N), (x + 1) / N * 360 - 180, latAusY(Y0)],
+  const { netz, felder, zahl } = await bauHaeuser({ fern: art === "haeuserfern", DATA_DIR, S, grenzen: [X0 * 360 - 180, latAusY((y + 1) / N), (x + 1) / N * 360 - 180, latAusY(Y0)],
     lokal: (lng, lat) => { const [mx, my] = merc(lng, lat); return [(mx - X0) / ms, (my - Y0) / ms]; },
     gelaende: (qx, qy) => { const h = DEM.hoeheMerc(X0 + qx * ms, Y0 + qy * ms); return h == null || isNaN(h) ? null : { zeigt: h, echt: h / UEBERHOEHUNG }; } });
-  const roh = Buffer.from(netzeSchreiben({ v: HAEUSER_V, z: Z, x, y, S, zahl, tafel: HAUS_TAFEL, ms: Date.now() - t0, zeit: Date.now() }, [netz]));
+  const roh = Buffer.from(netzeSchreiben({ v: HAEUSER_V, z: Z, x, y, S, zahl, felder, tafel: HAUS_TAFEL, ms: Date.now() - t0, zeit: Date.now() }, [netz]));
   const gz = zlib.gzipSync(roh, { level: 6 }), dir = path.join(DATA_DIR, "3d", art, "v" + HAEUSER_V, String(Z)), f = path.join(dir, x + "_" + y + ".bin.gz"); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(f + ".tmp", gz); fs.renameSync(f + ".tmp", f);
   return { groesse: gz.length, roh: roh.length, ms: Date.now() - t0, zahl };
