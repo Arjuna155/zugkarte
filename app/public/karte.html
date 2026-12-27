@@ -125,7 +125,7 @@ ol.stops button{font-size:14px;background:none;border:0;padding:0;color:var(--in
 .rtpill span{white-space:nowrap}.rtpill[data-state="on"] i{background:var(--ok)}.rtpill[data-state="stale"] i,.rtpill[data-state="wait"] i{background:var(--late)}.rtpill[data-state="err"] i{background:var(--tfv)}
 .ctrl{display:flex;flex-direction:column;overflow:hidden}
 .ctrl button{width:44px;height:44px;border:0;background:none;color:var(--ink);font-weight:600;font-size:21px;cursor:pointer;display:grid;place-items:center}.ctrl button+button{border-top:1px solid var(--line)}.ctrl button:hover{background:var(--ground)}
-.ctrl button:focus-visible{outline-offset:-3px}.ctrl #zreset,.ctrl #z3d{font-size:13.5px}.ctrl button[aria-pressed="true"]{color:var(--akzent)}
+.ctrl button:focus-visible{outline-offset:-3px}.ctrl svg{width:26px;height:auto;display:block}.ctrl #kompass{touch-action:none}.ctrl #kompass svg{width:32px}
 .fbbtn{position:absolute;z-index:3;right:calc(14px + env(safe-area-inset-right,0px));bottom:14px;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;border-radius:11px}.fbbtn:hover{border-color:rgb(255 255 255/.3)}
 .tip{position:absolute;z-index:6;pointer-events:none;background:var(--panel);font-size:13px;font-weight:600;padding:5px 9px;border-radius:7px;white-space:nowrap;transform:translate(-50%,-140%)}
 .fbdlg{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:0;width:min(440px,calc(100vw - 24px));font-family:var(--f-ui)}
@@ -188,8 +188,8 @@ ol.stops button{font-size:14px;background:none;border:0;padding:0;color:var(--in
     <div class="ctrl glas">
       <button id="zin" aria-label="Hineinzoomen">+</button>
       <button id="zout" aria-label="Herauszoomen">−</button>
-      <button id="zreset" aria-label="Ganze Schweiz anzeigen">CH</button>
-      <button id="z3d" aria-label="3D-Gelände ein/aus" aria-pressed="true">3D</button>
+      <button id="zreset" aria-label="Ganze Schweiz anzeigen" title="Ganze Schweiz"><svg viewBox="0 0 28 18.4" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M21.9 7.0L24.8 8.8L27.0 7.9L27.0 11.2L24.5 11.3L25.2 13.9L24.1 12.7L21.8 13.4L20.2 11.8L18.2 17.4L15.3 12.1L12.0 16.7L7.4 16.8L5.9 14.9L6.0 12.5L3.2 12.6L3.0 14.1L1.0 14.9L2.0 11.2L7.4 4.9L6.4 4.8L7.0 3.6L15.2 3.0L16.4 1.0L22.1 3.8z"/></svg></button>
+      <button id="kompass" aria-label="Karte nach Norden ausrichten" title="Nach Norden ausrichten (ziehen zum Drehen)"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.500" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="1.500"/><g id="nadel"><path d="M16 4l4.600 12h-9.200z" fill="#ff5a5f"/><path d="M16 28l-4.600-12h9.200z" fill="#dfe7ea"/><circle cx="16" cy="16" r="1.700" fill="#10181d"/></g></svg></button>
     </div>
   </div>
   <div class="ui"><button class="fbbtn glas" id="fbBtn" hidden aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H9l-4 3v-3h-.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Feedback</button></div>
@@ -215,5 +215,5 @@ ol.stops button{font-size:14px;background:none;border:0;padding:0;color:var(--in
 
 
 <script src="lib/maplibre-gl-csp.js?v=5.6.0-zk2"></script>
-<script src="js/app.eda67e79cb.js" defer></script>
+<script src="js/app.ae3e754d09.js" defer></script>
 </body></html>

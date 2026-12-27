@@ -25,12 +25,14 @@ export function flug(ll, z) {
   const m = K.map, a = m.project(m.getCenter()), b = m.project(ll), nah = Math.hypot(a.x - b.x, a.y - b.y) < 1500 && Math.abs(m.getZoom() - z) < 2.5, o = { center: ll, zoom: z, pitch: K.mit3d ? Math.max(m.getPitch(), 55) : 0 };
   if (nah) m.easeTo({ ...o, duration: 1000 }); else m.flyTo({ ...o, curve: 1.3, maxDuration: 3500 });
 }
-export function setze3d(an) {
-  K.mit3d = an; try { localStorage.setItem("zk3d", an ? "an" : "aus"); } catch (e) { }
-  $("z3d").setAttribute("aria-pressed", an); if (!K.bereit) return;
-  const map = K.map;
-  if (an) { map.setTerrain({ source: "dem", exaggeration: 1.3 }); if (map.getPitch() < 20) map.easeTo({ pitch: 55, duration: 900 }); }
-  else { map.setTerrain(null); map.easeTo({ pitch: 0, bearing: 0, duration: 900 }); }
+// Kompass (ersetzt seit 27.12.2026 den 3D-Schalter): Nadel dreht mit der Karte; Klick = nach Norden, Ziehen = drehen und neigen
+function kompass(map) {
+  const k = $("kompass"), n = $("nadel"); let z = null, gezogen = false;
+  const stellen = () => n.setAttribute("transform", `rotate(${(-map.getBearing()).toFixed(1)} 16 16)`); map.on("rotate", stellen); map.on("moveend", stellen); stellen();
+  k.addEventListener("pointerdown", e => { z = { x: e.clientX, y: e.clientY, b: map.getBearing(), p: map.getPitch() }; gezogen = false; k.setPointerCapture(e.pointerId); });
+  k.addEventListener("pointermove", e => { if (!z) return; const dx = e.clientX - z.x, dy = e.clientY - z.y; if (!gezogen && Math.hypot(dx, dy) < 5) return; gezogen = true; map.jumpTo({ bearing: z.b - dx * .8, pitch: Math.max(0, Math.min(80, z.p - dy * .4)) }); });
+  for (const ev of ["pointerup", "pointercancel"]) k.addEventListener(ev, () => { z = null; });
+  k.onclick = () => { if (gezogen) { gezogen = false; return; } map.easeTo({ bearing: 0, duration: 600 }); };
 }
 export function showTip(t, e) { const r = $("wrap").getBoundingClientRect(), tp = $("tip"); tp.textContent = t; tp.style.left = (e.clientX - r.left) + "px"; tp.style.top = (e.clientY - r.top) + "px"; tp.hidden = false; }
 export function hideTip() { $("tip").hidden = true; }
@@ -57,7 +59,6 @@ const QUELLEN = [
 ].join(" · ");
 function karteBauen(stil) {
   maplibregl.setWorkerUrl("lib/maplibre-gl-csp-worker.js?v=" + ((window.ZK_LOCAL && window.ZK_LOCAL.version) || "1"));
-  try { K.mit3d = localStorage.getItem("zk3d") !== "aus"; } catch (e) { }
   if (K.map) { try { K.map.remove(); } catch (e) { } K.map = null; }
   const map = K.map = new maplibregl.Map({
     container: "map", style: stil, pixelRatio: Math.min(devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true },   // Kantenglättung (MSAA) für Dachkanten, Masten, Leitplanken – Ziel sind Computer, nicht Handys
@@ -88,7 +89,7 @@ function karteBauen(stil) {
   map.on("moveend", () => { if (map._elevationFreeze && !map.isEasing() && !(map.handlers && map.handlers.isActive())) { map._elevationFreeze = false; map.triggerRepaint(); } });
   $("zin").onclick = () => map.zoomIn(); $("zout").onclick = () => map.zoomOut();
   $("zreset").onclick = () => map.fitBounds(CH_BOX, { padding: 20, pitch: K.mit3d ? 35 : 0, bearing: 0, duration: 1000 });
-  $("z3d").setAttribute("aria-pressed", K.mit3d); $("z3d").onclick = () => setze3d(!K.mit3d);
+  kompass(map);
   map.on("load", () => {
     const stFC = fc(B.names.map((n, j) => ({ type: "Feature", id: j, properties: { n, t: B.tier(n) }, geometry: { type: "Point", coordinates: wgs(X(B.ST[n]), Y(B.ST[n])) } })));
     map.addSource("dem", { type: "raster-dem", tiles: [DEM_URL], encoding: "terrarium", tileSize: 512, maxzoom: 14, bounds: GEBIET.flat() });
@@ -150,7 +151,7 @@ function karteBauen(stil) {
       setTimeout(() => { map.resize(); if (!K.ortFest) map.fitBounds(CH_BOX, { padding: 20, duration: 0 }); }, 300);   // Seitenleiste ist inzwischen zugeklappt
     }
     ebene({ id: "busse", name: "Busse (beim Hineinzoomen)", an: true, setze: an => { BUS.an = an; for (const l of ["bushalte", "bushalte-l"]) if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", an ? "visible" : "none"); } });
-    K.bereit = true; setze3d(K.mit3d); kartenAuswahl(); sperrenKarte(); melde("karte");
+    K.bereit = true; map.setTerrain({ source: "dem", exaggeration: 1.3 }); kartenAuswahl(); sperrenKarte(); melde("karte");
   });
   an("sperren", sperrenKarte);
 }
