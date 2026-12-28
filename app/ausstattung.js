@@ -17,7 +17,9 @@
 "use strict";
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
 
-const URL_OVERPASS = process.env.ZK_OVERPASS_URL || "https://overpass-api.de/api/interpreter";
+// Schweizer Overpass-Server (nur Schweizer Daten). Der weltweite overpass-api.de lehnte am 27.12.2026 ab den Baumreihen alles ab.
+const URL_OVERPASS = process.env.ZK_OVERPASS_URL || "https://overpass.osm.ch/api/interpreter";
+const KENNUNG = "ZugKarte/1.0 (+https://3d-swiss.ch; Strassenausstattung 1x pro Monat)";
 // Die ganze Schweiz in einer Abfrage war Overpass zu viel (504) → je Art 20 Gebiete (5 × 4 über die Schweiz) nacheinander.
 const KOPF = `[out:json][timeout:300][maxsize:536870912];`;
 const ABFRAGEN = {
@@ -127,8 +129,43 @@ function einsortieren(art, j, K, ids) {
 
 function start({ DATA_DIR, log }) {
   const DATEI = path.join(DATA_DIR, "ausstattung.json"), TEIL = DATEI + ".teil";
-  let D = null, fehler = null, letzte = null, laeuft = false, schritt = null;
+  let D = null, fehler = null, letzte = null, laeuft = false, schritt = null, abfrageFehler = null;
   try { D = JSON.parse(fs.readFileSync(DATEI, "utf8")); } catch { }
+  // Lücken (Gebiete ohne Antwort) einzeln nachladen und in die vorhandenen Kacheln einfügen; was da ist, bleibt
+  const geladen = () => D.geladen || ((D.fehlend || []).length ? D.zeit + ALTER - 2 * 86400e3 : D.zeit);   // bis 28.12.2026 stand bei Lücken ein zurückgesetztes Datum in «zeit»
+  const luecken = () => !!D && (D.fehlend || []).length > 0;
+  async function abfrage(art, g) {
+    const r = await fetch(URL_OVERPASS, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": KENNUNG, Referer: "https://3d-swiss.ch/" }, body: "data=" + encodeURIComponent(KOPF + ABFRAGEN[art](GEBIETE[g])), signal: AbortSignal.timeout(400e3) });
+    if (!r.ok) { const e = new Error("HTTP " + r.status); e.halt = [403, 406, 429].includes(r.status); throw e; }   // abgelehnt → nicht weiter anklopfen
+    const j = await r.json(); if (/error|timed out|out of memory/i.test(j.remark || "")) throw new Error("Overpass: " + j.remark.slice(0, 120));   // Teilergebnis nicht als vollständig nehmen
+    return j;
+  }
+  const sichern = d => { fs.writeFileSync(DATEI + ".tmp", JSON.stringify(d)); fs.renameSync(DATEI + ".tmp", DATEI); };
+  async function lueckenFuellen() {
+    if (laeuft) return; laeuft = true; abfrageFehler = null;
+    const warte = ms => new Promise(ok => setTimeout(ok, ms)), alt = [...new Set(D.fehlend)], offen = [], neu = {}, seit = geladen(); let basis = false;
+    try {
+      let halt = false;
+      for (let i = 0; i < alt.length; i++) {
+        const art = alt[i][0], g = +alt[i].slice(1); schritt = "Lücke " + (i + 1) + "/" + alt.length;
+        if (halt || !ABFRAGEN[art] || !GEBIETE[g]) { if (halt) offen.push(alt[i]); continue; }
+        let ok = false;
+        for (let v = 0; v < 2 && !ok && !halt; v++) {
+          try { D.n[art] = (D.n[art] || 0) + einsortieren(art, await abfrage(art, g), D.k, neu[art] || (neu[art] = new Set())); ok = true; if ("lstgbe".includes(art)) basis = true; }
+          catch (e) { abfrageFehler = art + (g + 1) + ": " + e.message; log("Ausstattung: Lücke", abfrageFehler); if (e.halt) halt = true; else await warte(60e3); }
+        }
+        if (!ok) offen.push(alt[i]);
+        await warte(PAUSE);
+      }
+      if (offen.length < alt.length) {
+        // «nach» ändert den Kopf der Antwort → der Speicher im Browser holt die Kacheln neu
+        D = { ...D, geladen: seit, fehlend: offen, nach: Date.now() }; if (basis) D.zeit = Date.now(); sichern(D);
+        if (basis) fs.writeFileSync(DATEI + ".zeit", String(D.zeit));   // Lampen, Trottoirs … ergänzt → 3D-Strassen und Fahrleitungen neu rechnen
+      }
+      fehler = null; log("Ausstattung: Lücken gefüllt", alt.length - offen.length, "von", alt.length);
+    } catch (e) { fehler = e.message; log("Ausstattung:", e.message); }
+    letzte = Date.now(); laeuft = false; schritt = null;
+  }
   async function laden() {
     if (laeuft) return; laeuft = true;
     try {
@@ -141,41 +178,43 @@ function start({ DATA_DIR, log }) {
       const nurFehlende = T ? !!T.nur : !!(D && Date.now() - D.zeit <= ALTER && Object.keys(ABFRAGEN).some(a => D.n[a] == null));
       const arten = T && T.arten ? T.arten : nurFehlende ? Object.keys(ABFRAGEN).filter(a => D.n[a] == null) : Object.keys(ABFRAGEN);
       if (nurFehlende && !T) { Object.assign(K, D.k); Object.assign(n, D.n); log("Ausstattung: lade nur neue Arten " + arten.join(",")); }
+      let halt = false; abfrageFehler = null;   // abgelehnt (403/406/429) → Rest als Lücke merken, später nochmals
       for (const art of arten) {
         const ids = idsAlle[art] || (idsAlle[art] = new Set()); if (n[art] == null) n[art] = 0;
         for (let g = 0; g < GEBIETE.length; g++) {
           if (fertig.has(art + g)) continue;
           schritt = art + " " + (g + 1) + "/" + GEBIETE.length; let ok = false;
-          for (let versuch = 0; versuch < 3 && !ok; versuch++) {
+          for (let versuch = 0; versuch < 3 && !ok && !halt; versuch++) {
             try {
-              const r = await fetch(URL_OVERPASS, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "ZugKarte (privat; Strassenausstattung 1x pro Monat)" }, body: "data=" + encodeURIComponent(KOPF + ABFRAGEN[art](GEBIETE[g])), signal: AbortSignal.timeout(400e3) });
-              if (!r.ok) throw new Error("HTTP " + r.status);
-              n[art] += einsortieren(art, await r.json(), K, ids); ok = true;
-            } catch (e) { log("Ausstattung:", art, "Gebiet", g + 1, e.message, versuch < 2 ? "– neuer Versuch" : "– übersprungen"); await warte(60e3 * (versuch + 1)); }
+              n[art] += einsortieren(art, await abfrage(art, g), K, ids); ok = true;
+            } catch (e) { log("Ausstattung:", art, "Gebiet", g + 1, e.message, versuch < 2 && !e.halt ? "– neuer Versuch" : "– übersprungen"); abfrageFehler = art + (g + 1) + ": " + e.message; if (e.halt) { halt = true; break; } await warte(60e3 * (versuch + 1)); }
           }
           if (!ok) fehlend.push(art + g);
           fertig.add(art + g);
           try { fs.writeFileSync(TEIL, JSON.stringify({ start, nur: nurFehlende, arten, K, n, fehlend, fertig: [...fertig], ids: Object.fromEntries(Object.entries(idsAlle).map(([a, st]) => [a, PUNKTE.has(a) ? [] : [...st]])) })); } catch (e) { log("Ausstattung: Zwischenstand:", e.message); }
-          await warte(PAUSE);   // Overpass schonen
+          if (!halt) await warte(PAUSE);   // Overpass schonen
         }
         log("Ausstattung:", art, n[art]);
       }
       if (!n.l && !n.s && !n.t) throw new Error("keine Daten erhalten");
       try { fs.unlinkSync(TEIL); } catch { }
-      D = nurFehlende ? { ...D, n, k: K, fehlend: (D.fehlend || []).concat(fehlend) } : { zeit: fehlend.length ? Date.now() - ALTER + 2 * 86400e3 : Date.now(), n, k: K, fehlend };   // Lücken → in 2 Tagen nochmals
-      fs.writeFileSync(DATEI + ".tmp", JSON.stringify(D)); fs.renameSync(DATEI + ".tmp", DATEI);
+      // nie schlechter werden: hat ein ganz neuer Stand mehr Lücken als der alte, bleibt der alte (nächster Versuch in 2 Tagen)
+      if (!nurFehlende && D && fehlend.length > (D.fehlend || []).length) { D = { ...D, geladen: Date.now() - ALTER + 2 * 86400e3, fehlend: D.fehlend || [] }; sichern(D); throw new Error("neuer Stand mit " + fehlend.length + " Lücken verworfen, alter bleibt"); }
+      D = nurFehlende ? { ...D, geladen: geladen(), n, k: K, fehlend: (D.fehlend || []).concat(fehlend) } : { zeit: Date.now(), geladen: Date.now(), n, k: K, fehlend };   // Lücken füllt lueckenFuellen()
+      sichern(D);
       // Datenstand für app/kacheln3d.js: nur ein ganz neuer Stand macht die 3D-Kacheln alt (eine neu dazugekommene Art nicht)
       fs.writeFileSync(DATEI + ".zeit", String(D.zeit));
       fehler = null; letzte = Date.now(); log("Ausstattung aus OpenStreetMap:", JSON.stringify(n));
     } catch (e) { fehler = e.message; letzte = Date.now(); log("Ausstattung:", e.message); }
     laeuft = false; schritt = null;
   }
-  const faellig = () => !D || Date.now() - D.zeit > ALTER || Object.keys(ABFRAGEN).some(a => D.n[a] == null) || (fehler && Date.now() - (letzte || 0) > 6 * 3600e3);
-  setTimeout(() => { if (faellig()) laden(); }, +(process.env.ZK_AUSSTATTUNG_START_MS || 240000)).unref();
-  setInterval(() => { if (faellig()) laden(); }, 6 * 3600e3).unref();
+  const neuNoetig = () => !D || Date.now() - geladen() > ALTER || Object.keys(ABFRAGEN).some(a => D.n[a] == null);
+  const pruefen = () => { if (laeuft) return; if (neuNoetig()) laden(); else if (luecken()) lueckenFuellen(); };
+  setTimeout(pruefen, +(process.env.ZK_AUSSTATTUNG_START_MS || 240000)).unref();
+  setInterval(pruefen, 6 * 3600e3).unref();
   return {
-    kacheln(ks) { if (!D) return null; const k = {}; for (const x of ks) if (D.k[x]) k[x] = D.k[x]; return zlib.gzipSync(JSON.stringify({ zeit: D.zeit, arten: Object.keys(D.n).join(""), k })); },
-    status: () => ({ stand: D ? new Date(D.zeit).toISOString() : null, anzahl: D ? D.n : null, fehlendeGebiete: D ? (D.fehlend || []).length : null, fehler, laeuft, schritt }),
+    kacheln(ks) { if (!D) return null; const k = {}; for (const x of ks) if (D.k[x]) k[x] = D.k[x]; return zlib.gzipSync(JSON.stringify({ zeit: D.zeit, nach: D.nach, arten: Object.keys(D.n).join(""), k })); },
+    status: () => ({ stand: D ? new Date(geladen()).toISOString() : null, anzahl: D ? D.n : null, fehlendeGebiete: D ? (D.fehlend || []).length : null, luecken: D ? (D.fehlend || []).reduce((o, x) => (o[x[0]] = (o[x[0]] || 0) + 1, o), {}) : null, abfrageFehler, fehler, laeuft, schritt }),
   };
 }
 module.exports = { start, einsortieren, markiert, seite, ringe };
