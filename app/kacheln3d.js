@@ -29,7 +29,7 @@ const ARTEN = {
   baeume: { v: 1, gebiet: "schweiz", ausstattung: false },
   bauwerke: { v: 1, gebiet: "schweiz", ausstattung: false },
   fahrleitung: { v: 1, gebiet: "schweiz", ausstattung: true },
-  // Echte Gebäude (swisstopo, app/haeuser_bau.mjs), auf der Seite noch nur mit ?haeuser=neu. Ein Auftrag schreibt beide
+  // Echte Gebäude (swisstopo, app/haeuser_bau.mjs), auf der Seite für alle Computer (28.12.2026). Ein Auftrag schreibt beide
   // Fassungen, darum läuft im Hintergrund nur «haeuserfern» (paar: fehlt eine der beiden, wird neu gerechnet).
   haeuserfern: { v: 4, gebiet: "schweiz", ausstattung: false, paar: "haeuser" },
   haeuser: { v: 4, gebiet: null, ausstattung: false, paar: "haeuserfern" },

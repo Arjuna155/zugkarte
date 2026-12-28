@@ -1,4 +1,4 @@
-// Echte Gebäude von swisstopo (Versuch 27.12.2026): nur mit ?haeuser=neu in der Adresse, ganze Schweiz. Kacheln fertig
+// Echte Gebäude von swisstopo (27.12.2026, seit 28.12.2026 für alle auf Computern): ganze Schweiz. ?haeuser=alt zeigt die früheren Klötze, ?haeuser=neu schaltet sie auch auf dem Handy ein. Kacheln fertig
 // vom Server (/api/3d/haeuser bzw. haeuserfern, app/haeuser_bau.mjs). Ersetzt dort die Klötze der Grundkarte
 // (fill-extrusion «gebaeude-3d») samt Dächern, Fenstern und Schattenklötzen aus daecher.js.
 // Fenster, Türen, Läden, Sockel malt der Shader auf die Mauern (keine einzelnen Fenster-Objekte). Schatten fallen auch auf
@@ -8,14 +8,14 @@ import { ladeThree, szeneMitLicht, gemeinsamerZeichner, SCHATTEN, LICHT } from "
 import { VOR_3D } from "./tageszeit.js";
 import { SCHNEE, UEBERGANG } from "./schnee.js";
 import { lichtAnmelden, fensterAnteil } from "./lichter.js";
-import { neuBau, beiRuhe, an } from "../util.js";
+import { neuBau, beiRuhe, an, istHandy } from "../util.js";
 import { netzeLesen } from "../../../app/geteilt/netze.mjs";
 import { hexLin } from "../../../app/geteilt/strassen.mjs";
 
 const HAEUSER_V = 4;   // = HAEUSER_V in app/kacheln3d_werk.mjs
 const ZH = 14.2, Z_NAH = 15.4, R_NAH = 420, KZ = 14, KN = 2 ** KZ;
-// an: in der Adresse gewünscht; aktiv: gerade gezeichnet (dann sind die alten Häuser aus); sch: Netze für die Schattenkarte
-export const HN = { an: typeof location !== "undefined" && /[?&]haeuser=neu/.test(location.search), aktiv: false, sch: { szene: null, anker: null, ams: 1 }, kacheln: 0, laedt: 0, fehler: 0, dreiecke: 0 };
+// an: eingeschaltet (Handy vorerst nicht: Kacheln bis 7 MB, dort nie geprüft); aktiv: gerade gezeichnet (dann sind die alten Häuser aus); sch: Netze für die Schattenkarte
+export const HN = { an: typeof location !== "undefined" && (/[?&]haeuser=neu/.test(location.search) || (!/[?&]haeuser=alt/.test(location.search) && !istHandy())), aktiv: false, sch: { szene: null, anker: null, ams: 1 }, kacheln: 0, laedt: 0, fehler: 0, dreiecke: 0 };
 const mc = ll => maplibregl.MercatorCoordinate.fromLngLat(ll);
 const umkreis = map => map.getZoom() >= 16 ? 2200 : 3000;
 const KACHELN = new Map();   // "art/x/y" → {st, t, o, ms, g, n}
@@ -44,7 +44,7 @@ function holen(art, x, y, fertig) {
   KACHELN.set(k, { st: "laedt", t: Date.now() }); HN.laedt++;
   fetch("/api/3d/" + art + "/" + KZ + "/" + x + "/" + y + "?v=" + HAEUSER_V).then(r => r.ok ? r.arrayBuffer() : r.status === 404 ? null : Promise.reject(r.status))
     .then(b => { KACHELN.set(k, b ? kachelBauen(x, y, netzeLesen(b)) : { st: "da", t: Date.now(), g: null, n: 0 }); HN.kacheln++; fertig(); })
-    .catch(e => { KACHELN.set(k, { st: "fehler", t: Date.now() }); HN.fehler++; if (e === 503) setTimeout(fertig, 16000, true); else if (typeof e !== "number") console.error("Hauskachel", k, e); })
+    .catch(e => { KACHELN.set(k, { st: "fehler", t: Date.now() }); HN.fehler++; setTimeout(fertig, 0); if (e === 503) setTimeout(fertig, 16000, true); else if (typeof e !== "number") console.error("Hauskachel", k, e); })
     .finally(() => HN.laedt--);
 }
 function aufraeumen(behalten) {
@@ -161,7 +161,9 @@ export function haeuserStarten() {
       const nah = i => { const x0 = (e.x + (i & 3) / 4) / KN, y0 = (e.y + (i >> 2) / 4) / KN, q = 1 / KN / 4; return Math.hypot(Math.max(x0 - c.x, 0, c.x - x0 - q), Math.max(y0 - c.y, 0, c.y - y0 - q)) / ms <= R_NAH; };
       L.push({ e: h, felder: ALLE.filter(nah) }, { e: f, felder: ALLE.filter(i => !nah(i)) });
     }
-    ebene.setze(L); schalten(noetig.length > 0 && (fertig || HN.aktiv)); map.triggerRepaint();
+    // Kachel in der Bildmitte nicht ladbar (Server weg) → frühere Häuser statt leerer Boden
+    const weg = noetig.length > 0 && (KACHELN.get("haeuserfern/" + noetig[0].x + "/" + noetig[0].y) || {}).st === "fehler";
+    ebene.setze(weg ? [] : L); schalten(!weg && noetig.length > 0 && (fertig || HN.aktiv)); map.triggerRepaint();
   };
   const wartetNoch = () => { if (wartet) return; wartet = true; setTimeout(() => { wartet = false; zeigen(); }, 60); };
   const N = neuBau(map, "haeuser", async () => {
