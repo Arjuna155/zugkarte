@@ -97,7 +97,7 @@ function bauen() {
       const P = [[cx - g.ux * L / 2 - nx * W / 2, cy - g.uy * L / 2 - ny * W / 2], [cx + g.ux * L / 2 - nx * W / 2, cy + g.uy * L / 2 - ny * W / 2], [cx + g.ux * L / 2 + nx * W / 2, cy + g.uy * L / 2 + ny * W / 2], [cx - g.ux * L / 2 + nx * W / 2, cy - g.uy * L / 2 + ny * W / 2]];
       let sa = 0; for (let k = 0; k < 4; k++) { const a = P[k], b = P[(k + 1) % 4]; sa += a[0] * b[1] - b[0] * a[1]; }
       const z = P.map(v => hoehe(v[0], v[1])); if (z.some(isNaN)) continue;
-      ersatz.push({ P, z, sg: sa >= 0 ? 1 : -1, kanten: [true, false, false, false], dach: false });
+      ersatz.push({ P, z, sg: sa >= 0 ? 1 : -1, kanten: [true, false, false, false], dach: false, unter: ueberbaut });
     }
   }
   // Schienen: eigene Ebene schienen3d.js (seit 21.12.2026)
