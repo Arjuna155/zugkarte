@@ -50,7 +50,7 @@ function bauen() {
   let hoch = null;
   const ueberbaut = (x, y) => {
     if (!hoch) { hoch = []; const q = map.getLayer("gebaeude-3d") && map.getLayer("gebaeude-3d").source;
-      if (q) for (const f of quellMerkmale(map, q, "building")) { if (!(+(f.properties.render_min_height || 0) > 1) || f.geometry.type !== "Polygon") continue;
+      if (q) for (const f of quellMerkmale(map, q, "building")) { if (!(+(f.properties.render_min_height || 0) > 1 || f.properties.class === "roof") || f.geometry.type !== "Polygon") continue;   // Perrondächer: class=roof mit Unterkante 0
         const P = f.geometry.coordinates[0].map(c => { const m = maplibregl.MercatorCoordinate.fromLngLat(c); return [(m.x - o.x) / ms, (m.y - o.y) / ms]; });
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const [a, b] of P) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
         if (Math.hypot((x0 + x1) / 2, (y0 + y1) / 2) < R + 500) hoch.push({ P, x0, x1, y0, y1 }); } }
@@ -77,8 +77,8 @@ function bauen() {
       // Kanten: Seiten mit einem Gleis daneben (≤ 3 m, parallel)
       const kanten = P.map((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 4) return false; const g = gleisNah(merc((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), 3); return !!g && Math.abs(g.ux * (b[0] - a[0]) + g.uy * (b[1] - a[1])) / L > .85; });
       // Dach: in OSM überdacht und kein Dach-Gebäude von swisstopo darüber (sonst doppelt)
-      const c = P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0]), ub = ueberbaut(c[0], c[1]), dach = p.dach === 1 && !ub, fremd = !dach && (p.dach > 0 || ub);   // fremd: Dach kommt als Gebäude von swisstopo (Höhe hier unbekannt)
-      osm.push({ P, z, sg, kanten, dach, fremd, gl: p.gl });
+      const rk = rechteck(huelle(P)), ub = !!rk && [-.6, -.4, -.2, 0, .2, .4, .6].filter(t => ueberbaut(rk.cx + rk.ax[0] * rk.a * t, rk.cy + rk.ax[1] * rk.a * t)).length >= 2, dach = p.dach === 1 && !ub, fremd = !dach && (p.dach > 0 || ub);   // fremd: Dach kommt als Gebäude von swisstopo (Höhe hier unbekannt)
+      osm.push({ P, z, sg, kanten, dach, fremd, unter: ueberbaut, gl: p.gl });
     }
   }
   // Rückfall: Bahnsteigkanten aus dem Fahrplan ohne OSM-Perron in der Nähe (≤ 15 m)
